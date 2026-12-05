@@ -90,6 +90,9 @@ def load_offsets(client):
     }
 
 
+_VIS_LOG_TS = {"t": 0.0}
+
+
 def enemy_in_crosshair(pm, client_base, offsets, config):
     player = pm.read_longlong(client_base + offsets["dwLocalPlayerPawn"])
     if not player:
@@ -163,6 +166,10 @@ def enemy_in_crosshair(pm, client_base, offsets, config):
             if 0 <= slot < 64:
                 mask_base = entity + spotted_off + mask_off
                 mask = pm.read_uint(mask_base + 4 * (slot >> 5))
+                now = time.monotonic()
+                if now - _VIS_LOG_TS["t"] >= 1.0:
+                    _VIS_LOG_TS["t"] = now
+                    logging.info("spotted slot=%d mask=0x%08x", slot, mask)
                 if not (mask & (1 << (slot & 31))):
                     return False
 
@@ -279,6 +286,8 @@ def main():
     missing = [name for name in OPTIONAL_OFFSETS if not offsets[name]]
     if missing:
         logging.info("Inactive optional offsets: %s", ", ".join(missing))
+    if config["check_visibility"]:
+        logging.info("check_visibility enabled")
 
     pm = None
     client_base = 0
