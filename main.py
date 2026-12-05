@@ -13,6 +13,7 @@ from config import load_config
 from offsets import Client
 
 VK_LMB = 0x01
+SNIPER_IDS = {9, 40, 11, 38}
 
 
 def attach_process(process_name):
@@ -44,16 +45,55 @@ def load_offsets(client):
         "m_iIDEntIndex": client.get("C_CSPlayerPawn", "m_iIDEntIndex"),
         "m_iTeamNum": client.get("C_BaseEntity", "m_iTeamNum"),
         "m_iHealth": client.get("C_BaseEntity", "m_iHealth"),
+        "m_bInReload": client.try_get("C_CSPlayerPawn", "m_bInReload"),
+        "m_pClippingWeapon": client.try_get("C_CSPlayerPawn", "m_pClippingWeapon"),
+        "m_iClip1": client.try_get("C_BasePlayerWeapon", "m_iClip1"),
+        "m_AttributeManager": client.try_get("C_EconEntity", "m_AttributeManager"),
+        "m_Item": client.try_get("C_AttributeContainer", "m_Item"),
+        "m_iItemDefinitionIndex": client.try_get("C_EconItemView", "m_iItemDefinitionIndex"),
+        "m_bIsScoped": client.try_get("C_CSPlayerPawn", "m_bIsScoped"),
+        "m_flFlashDuration": client.try_get("C_CSPlayerPawnBase", "m_flFlashDuration")
+        or client.try_get("C_CSPlayerPawn", "m_flFlashDuration"),
+        "m_pGameSceneNode": client.try_get("C_BaseEntity", "m_pGameSceneNode"),
+        "m_vecAbsOrigin": client.try_get("CGameSceneNode", "m_vecAbsOrigin"),
     }
 
 
-def enemy_in_crosshair(pm, client_base, offsets):
+def enemy_in_crosshair(pm, client_base, offsets, config):
     player = pm.read_longlong(client_base + offsets["dwLocalPlayerPawn"])
     if not player:
         return False
 
     if pm.read_int(player + offsets["m_iHealth"]) <= 0:
         return False
+
+    flash_off = offsets["m_flFlashDuration"]
+    if config["check_flash"] and flash_off:
+        if pm.read_float(player + flash_off) > config["flash_limit"]:
+            return False
+
+    reload_off = offsets["m_bInReload"]
+    if config["check_reload"] and reload_off and pm.read_int(player + reload_off):
+        return False
+
+    weapon = 0
+    weapon_off = offsets["m_pClippingWeapon"]
+    if (config["check_ammo"] or config["scoped_only"]) and weapon_off:
+        weapon = pm.read_longlong(player + weapon_off)
+
+    if weapon and config["check_ammo"] and offsets["m_iClip1"]:
+        if pm.read_int(weapon + offsets["m_iClip1"]) == 0:
+            return False
+
+    if weapon and config["scoped_only"]:
+        attr_off = offsets["m_AttributeManager"]
+        item_off = offsets["m_Item"]
+        defidx_off = offsets["m_iItemDefinitionIndex"]
+        scoped_off = offsets["m_bIsScoped"]
+        if attr_off and item_off and defidx_off and scoped_off:
+            weapon_id = pm.read_int(weapon + attr_off + item_off + defidx_off)
+            if weapon_id in SNIPER_IDS and not pm.read_int(player + scoped_off):
+                return False
 
     entity_id = pm.read_int(player + offsets["m_iIDEntIndex"])
     if entity_id <= 0 or entity_id >= 0x4000:
@@ -76,7 +116,22 @@ def enemy_in_crosshair(pm, client_base, offsets):
     if entity_team == player_team:
         return False
 
-    return pm.read_int(entity + offsets["m_iHealth"]) > 0
+    if pm.read_int(entity + offsets["m_iHealth"]) <= 0:
+        return False
+
+    node_off = offsets["m_pGameSceneNode"]
+    vec_off = offsets["m_vecAbsOrigin"]
+    if config["max_distance"] > 0 and node_off and vec_off:
+        player_node = pm.read_longlong(player + node_off)
+        entity_node = pm.read_longlong(entity + node_off)
+        if player_node and entity_node:
+            dx = pm.read_float(player_node + vec_off) - pm.read_float(entity_node + vec_off)
+            dy = pm.read_float(player_node + vec_off + 4) - pm.read_float(entity_node + vec_off + 4)
+            dz = pm.read_float(player_node + vec_off + 8) - pm.read_float(entity_node + vec_off + 8)
+            if dx * dx + dy * dy + dz * dz > config["max_distance"] ** 2:
+                return False
+
+    return True
 
 
 class Shooter:
@@ -231,7 +286,7 @@ def main():
                         consecutive_errors = 0
                     continue
 
-                if not enemy_in_crosshair(pm, client_base, offsets):
+                if not enemy_in_crosshair(pm, client_base, offsets, config):
                     shooter.release()
                 elif shooter.busy():
                     pass
