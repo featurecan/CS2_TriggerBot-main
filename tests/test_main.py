@@ -244,6 +244,46 @@ class TriggerLogicTests(unittest.TestCase):
         self.assertTrue(self.check())
 
 
+class DecideTests(unittest.TestCase):
+    def setUp(self):
+        mouse_calls.clear()
+        self.shooter = main.Shooter()
+
+    def press(self):
+        self.shooter.arm(0.0, 0.0, 0.01)
+        self.shooter.tick(0.0)
+
+    def test_invalid_target_releases(self):
+        self.assertEqual(main.decide(False, True, False, self.shooter), "release")
+
+    def test_invalid_target_user_lmb_cancels(self):
+        self.assertEqual(main.decide(False, True, True, self.shooter), "cancel")
+
+    def test_invalid_target_our_press_releases(self):
+        # pressed=True iken lmb_down bizim enjeksiyonumuz; maske dongude,
+        # decide pressed iken release dusmeli
+        self.press()
+        self.assertEqual(main.decide(False, True, True, self.shooter), "release")
+
+    def test_valid_target_user_lmb_cancels(self):
+        self.assertEqual(main.decide(True, True, True, self.shooter), "cancel")
+
+    def test_valid_target_our_press_waits(self):
+        self.press()
+        action = main.decide(True, True, True, self.shooter)
+        self.assertEqual(action, "wait")
+        self.assertEqual(mouse_calls, ["down"])
+        self.shooter.release()
+        self.assertEqual(mouse_calls, ["down", "up"])
+
+    def test_valid_target_free_arms(self):
+        self.assertEqual(main.decide(True, True, False, self.shooter), "arm")
+
+    def test_guard_off_ignores_lmb(self):
+        self.assertEqual(main.decide(True, False, True, self.shooter), "arm")
+        self.assertEqual(main.decide(False, False, True, self.shooter), "release")
+
+
 class ShooterTests(unittest.TestCase):
     def setUp(self):
         mouse_calls.clear()

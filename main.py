@@ -148,6 +148,18 @@ def enemy_in_crosshair(pm, client_base, offsets, config):
     return True
 
 
+def decide(target_valid, spray_guard, lmb_down, shooter):
+    if not target_valid:
+        if spray_guard and lmb_down and not shooter.pressed:
+            return "cancel"
+        return "release"
+    if spray_guard and lmb_down and not shooter.pressed:
+        return "cancel"
+    if shooter.busy():
+        return "wait"
+    return "arm"
+
+
 class Shooter:
     def __init__(self):
         self.press_at = None
@@ -305,7 +317,8 @@ def main():
                         time.sleep(config["reconnect_delay"])
                     else:
                         logging.info("Reattached to %s", config["process_name"])
-                        game_hwnd = winapi.find_window(config["window_title"])
+                        shooter.release()
+                        game_hwnd = 0
                         consecutive_errors = 0
                     continue
 
@@ -314,13 +327,18 @@ def main():
                     time.sleep(config["idle_delay"])
                     continue
 
-                if not enemy_in_crosshair(pm, client_base, offsets, config):
+                target_valid = enemy_in_crosshair(pm, client_base, offsets, config)
+                lmb_down = bool(
+                    config["spray_guard"]
+                    and not shooter.pressed
+                    and winapi.key_down(VK_LMB)
+                )
+                action = decide(target_valid, config["spray_guard"], lmb_down, shooter)
+                if action == "release":
                     shooter.release()
-                elif config["spray_guard"] and winapi.key_down(VK_LMB):
+                elif action == "cancel":
                     shooter.cancel()
-                elif shooter.busy():
-                    pass
-                else:
+                elif action == "arm":
                     delay = uniform(config["shot_delay_min"], config["shot_delay_max"])
                     hold = None
                     if config["mode"] == "tap":
