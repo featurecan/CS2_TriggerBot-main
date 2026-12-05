@@ -2,6 +2,7 @@
 import logging
 import time
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from random import uniform
 
 import pymem
@@ -14,6 +15,18 @@ from offsets import Client
 
 VK_LMB = 0x01
 SNIPER_IDS = {9, 40, 11, 38}
+OPTIONAL_OFFSETS = (
+    "m_bInReload",
+    "m_pClippingWeapon",
+    "m_iClip1",
+    "m_AttributeManager",
+    "m_Item",
+    "m_iItemDefinitionIndex",
+    "m_bIsScoped",
+    "m_flFlashDuration",
+    "m_pGameSceneNode",
+    "m_vecAbsOrigin",
+)
 
 
 def attach_process(process_name):
@@ -46,7 +59,8 @@ def load_offsets(client):
         "m_iTeamNum": client.get("C_BaseEntity", "m_iTeamNum"),
         "m_iHealth": client.get("C_BaseEntity", "m_iHealth"),
         "m_bInReload": client.try_get("C_CSPlayerPawn", "m_bInReload"),
-        "m_pClippingWeapon": client.try_get("C_CSPlayerPawn", "m_pClippingWeapon"),
+        "m_pClippingWeapon": client.try_get("C_CSPlayerPawn", "m_pClippingWeapon")
+        or client.try_get("C_CSPlayerPawnBase", "m_pClippingWeapon"),
         "m_iClip1": client.try_get("C_BasePlayerWeapon", "m_iClip1"),
         "m_AttributeManager": client.try_get("C_EconEntity", "m_AttributeManager"),
         "m_Item": client.try_get("C_AttributeContainer", "m_Item"),
@@ -160,6 +174,7 @@ class Shooter:
         return self.pressed or self.press_at is not None
 
     def cancel(self):
+        # up bilerek gonderilmiyor; kullanicinin fiziksel birakisi bekleniyor
         self.press_at = None
         self.release_at = None
         self.pressed = False
@@ -173,8 +188,11 @@ class Shooter:
 
 
 def setup_logging(config):
+    log_path = Path(config["log_file"])
+    if not log_path.is_absolute():
+        log_path = Path(__file__).parent / log_path
     file_handler = RotatingFileHandler(
-        config["log_file"], maxBytes=1_000_000, backupCount=3, encoding="utf-8"
+        log_path, maxBytes=1_000_000, backupCount=3, encoding="utf-8"
     )
     file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s: %(message)s"))
     console = logging.StreamHandler()
@@ -211,6 +229,10 @@ def main():
         logging.error("Unable to load offsets: %s", exc)
         return 1
 
+    missing = [name for name in OPTIONAL_OFFSETS if not offsets[name]]
+    if missing:
+        logging.info("Inactive optional offsets: %s", ", ".join(missing))
+
     pm = None
     client_base = 0
     try:
@@ -222,6 +244,8 @@ def main():
         logging.warning("Attach failed: %s", exc)
     except Exception as exc:
         logging.warning("CS2 acik degil veya hazir degil, bekleniyor: %s", exc)
+
+    game_hwnd = winapi.find_window(config["window_title"])
 
     print(
         f"[-] TriggerBot started.\n"
@@ -263,17 +287,15 @@ def main():
                     time.sleep(config["idle_delay"])
                     continue
 
-                if winapi.foreground_title() != config["window_title"]:
+                if not game_hwnd:
+                    game_hwnd = winapi.find_window(config["window_title"])
+
+                if winapi.foreground_hwnd() != game_hwnd:
                     shooter.release()
                     time.sleep(config["focus_delay"])
                     continue
 
                 shooter.tick(now)
-
-                if not winapi.key_down(trigger_vk):
-                    shooter.release()
-                    time.sleep(config["idle_delay"])
-                    continue
 
                 if pm is None:
                     try:
@@ -283,15 +305,21 @@ def main():
                         time.sleep(config["reconnect_delay"])
                     else:
                         logging.info("Reattached to %s", config["process_name"])
+                        game_hwnd = winapi.find_window(config["window_title"])
                         consecutive_errors = 0
+                    continue
+
+                if not winapi.key_down(trigger_vk):
+                    shooter.release()
+                    time.sleep(config["idle_delay"])
                     continue
 
                 if not enemy_in_crosshair(pm, client_base, offsets, config):
                     shooter.release()
-                elif shooter.busy():
-                    pass
                 elif config["spray_guard"] and winapi.key_down(VK_LMB):
                     shooter.cancel()
+                elif shooter.busy():
+                    pass
                 else:
                     delay = uniform(config["shot_delay_min"], config["shot_delay_max"])
                     hold = None
@@ -307,6 +335,7 @@ def main():
                 print("\n[-] TriggerBot stopped.")
                 break
             except Exception as exc:
+                shooter.release()
                 consecutive_errors += 1
                 warn_once(
                     f"{type(exc).__name__}:{exc}",

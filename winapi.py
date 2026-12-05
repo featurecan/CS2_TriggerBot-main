@@ -1,4 +1,5 @@
 import ctypes
+import logging
 from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -39,6 +40,8 @@ user32.GetAsyncKeyState.restype = wintypes.SHORT
 user32.GetForegroundWindow.restype = wintypes.HWND
 user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.GetWindowTextW.restype = ctypes.c_int
+user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+user32.FindWindowW.restype = wintypes.HWND
 kernel32.GetCurrentProcess.restype = wintypes.HANDLE
 kernel32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.SetPriorityClass.restype = wintypes.BOOL
@@ -63,12 +66,19 @@ def key_down(vk):
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
 
+_send_blocked_warned = False
+
+
 def _send_mouse(flag):
+    global _send_blocked_warned
     inp = INPUT()
     inp.type = INPUT_MOUSE
     inp.mi.dwFlags = flag
     inp.mi.dwExtraInfo = None
-    user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
+    sent = user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
+    if sent == 0 and not _send_blocked_warned:
+        _send_blocked_warned = True
+        logging.warning("SendInput blocked, click not delivered (error %s)", ctypes.get_last_error())
 
 
 def mouse_down():
@@ -77,6 +87,14 @@ def mouse_down():
 
 def mouse_up():
     _send_mouse(MOUSEEVENTF_LEFTUP)
+
+
+def foreground_hwnd():
+    return user32.GetForegroundWindow()
+
+
+def find_window(title):
+    return user32.FindWindowW(None, title)
 
 
 def foreground_title():
