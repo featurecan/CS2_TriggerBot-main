@@ -53,6 +53,7 @@ Edit `config.json`:
 | `check_ammo` | Do not fire with an empty clip |
 | `check_reload` | Do not fire while reloading |
 | `check_flash` | Do not fire while flashed over `flash_limit` seconds |
+| `check_visibility` | Only fire on targets spotted by you (`m_bSpottedByMask` bit) |
 | `flash_limit` | Flash duration threshold in seconds |
 | `max_distance` | Max target distance in game units (`0` = unlimited) |
 | `toggle_key` | Global hotkey that enables/disables the bot |

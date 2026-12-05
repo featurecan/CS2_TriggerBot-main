@@ -23,6 +23,7 @@ DEFAULT_CONFIG = {
     "check_ammo": True,
     "check_reload": True,
     "check_flash": False,
+    "check_visibility": False,
     "flash_limit": 0.15,
     "max_distance": 4000.0,
     "toggle_key": "f8",
@@ -45,7 +46,14 @@ NUMERIC_FIELDS = (
 
 NON_NEGATIVE_FIELDS = ("active_delay", "max_distance", "flash_limit")
 
-BOOL_FIELDS = ("spray_guard", "scoped_only", "check_ammo", "check_reload", "check_flash")
+BOOL_FIELDS = (
+    "spray_guard",
+    "scoped_only",
+    "check_ammo",
+    "check_reload",
+    "check_flash",
+    "check_visibility",
+)
 
 MODES = ("tap", "hold")
 

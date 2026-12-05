@@ -17,6 +17,10 @@ VK_LMB = 0x01
 SNIPER_IDS = {9, 40, 11, 38}
 OPTIONAL_OFFSETS = (
     "m_bInReload",
+    "dwLocalPlayerController",
+    "m_hPlayerPawn",
+    "m_entitySpottedState",
+    "m_bSpottedByMask",
     "m_pClippingWeapon",
     "m_iClip1",
     "m_AttributeManager",
@@ -51,6 +55,13 @@ def close_process(pm):
         logging.debug("Unable to close process handle: %s", exc)
 
 
+def _try_offset(client, name):
+    try:
+        return client.offset(name)
+    except (KeyError, TypeError):
+        return 0
+
+
 def load_offsets(client):
     return {
         "dwEntityList": client.offset("dwEntityList"),
@@ -58,6 +69,12 @@ def load_offsets(client):
         "m_iIDEntIndex": client.get("C_CSPlayerPawn", "m_iIDEntIndex"),
         "m_iTeamNum": client.get("C_BaseEntity", "m_iTeamNum"),
         "m_iHealth": client.get("C_BaseEntity", "m_iHealth"),
+        "dwLocalPlayerController": _try_offset(client, "dwLocalPlayerController"),
+        "m_hPlayerPawn": client.try_get("CBasePlayerController", "m_hPlayerPawn")
+        or client.try_get("CCSPlayerController", "m_hPlayerPawn"),
+        "m_entitySpottedState": client.try_get("C_CSPlayerPawnBase", "m_entitySpottedState")
+        or client.try_get("C_CSPlayerPawn", "m_entitySpottedState"),
+        "m_bSpottedByMask": client.try_get("EntitySpottedState_t", "m_bSpottedByMask"),
         "m_bInReload": client.try_get("C_CSPlayerPawn", "m_bInReload"),
         "m_pClippingWeapon": client.try_get("C_CSPlayerPawn", "m_pClippingWeapon")
         or client.try_get("C_CSPlayerPawnBase", "m_pClippingWeapon"),
@@ -133,6 +150,22 @@ def enemy_in_crosshair(pm, client_base, offsets, config):
     if pm.read_int(entity + offsets["m_iHealth"]) <= 0:
         return False
 
+    ctrl_off = offsets["dwLocalPlayerController"]
+    pawn_handle_off = offsets["m_hPlayerPawn"]
+    spotted_off = offsets["m_entitySpottedState"]
+    mask_off = offsets["m_bSpottedByMask"]
+    if config["check_visibility"] and ctrl_off and pawn_handle_off and spotted_off and mask_off:
+        controller = pm.read_longlong(client_base + ctrl_off)
+        if controller:
+            # m_entitySpottedState is an embedded EntitySpottedState_t on the pawn
+            handle = pm.read_int(controller + pawn_handle_off)
+            slot = (handle & 0x7FFF) - 1
+            if 0 <= slot < 64:
+                mask_base = entity + spotted_off + mask_off
+                mask = pm.read_uint(mask_base + 4 * (slot >> 5))
+                if not (mask & (1 << (slot & 31))):
+                    return False
+
     node_off = offsets["m_pGameSceneNode"]
     vec_off = offsets["m_vecAbsOrigin"]
     if config["max_distance"] > 0 and node_off and vec_off:
@@ -150,9 +183,11 @@ def enemy_in_crosshair(pm, client_base, offsets, config):
 
 def decide(target_valid, spray_guard, lmb_down, shooter):
     if not target_valid:
-        if spray_guard and lmb_down and not shooter.pressed:
+        if shooter.pressed:
+            return "release"
+        if shooter.press_at is not None:
             return "cancel"
-        return "release"
+        return "wait"
     if spray_guard and lmb_down and not shooter.pressed:
         return "cancel"
     if shooter.busy():
@@ -266,6 +301,7 @@ def main():
     )
     shooter = Shooter()
     consecutive_errors = 0
+    hwnd_misses = 0
     enabled = True
     toggle_was_down = False
     last_error = {"key": None, "ts": 0.0}
@@ -301,6 +337,12 @@ def main():
 
                 if not game_hwnd:
                     game_hwnd = winapi.find_window(config["window_title"])
+                    if game_hwnd:
+                        hwnd_misses = 0
+                    else:
+                        hwnd_misses += 1
+                        if hwnd_misses == 10:
+                            logging.warning("window %r not found", config["window_title"])
 
                 if winapi.foreground_hwnd() != game_hwnd:
                     shooter.release()
@@ -328,11 +370,7 @@ def main():
                     continue
 
                 target_valid = enemy_in_crosshair(pm, client_base, offsets, config)
-                lmb_down = bool(
-                    config["spray_guard"]
-                    and not shooter.pressed
-                    and winapi.key_down(VK_LMB)
-                )
+                lmb_down = bool(config["spray_guard"] and winapi.key_down(VK_LMB))
                 action = decide(target_valid, config["spray_guard"], lmb_down, shooter)
                 if action == "release":
                     shooter.release()

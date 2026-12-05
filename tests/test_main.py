@@ -78,6 +78,9 @@ class FakeMemory:
     def read_float(self, address):
         return self.values.get(address, 0.0)
 
+    def read_uint(self, address):
+        return self.values.get(address, 0)
+
 
 def make_config(**overrides):
     config = {
@@ -87,6 +90,7 @@ def make_config(**overrides):
         "check_ammo": False,
         "scoped_only": False,
         "max_distance": 0.0,
+        "check_visibility": False,
     }
     config.update(overrides)
     return config
@@ -110,6 +114,10 @@ class TriggerLogicTests(unittest.TestCase):
             "m_flFlashDuration": 0,
             "m_pGameSceneNode": 0,
             "m_vecAbsOrigin": 0,
+            "dwLocalPlayerController": 0,
+            "m_hPlayerPawn": 0,
+            "m_entitySpottedState": 0,
+            "m_bSpottedByMask": 0,
         }
         self.values = {
             1200: 5000,
@@ -232,6 +240,51 @@ class TriggerLogicTests(unittest.TestCase):
         self.config["max_distance"] = 50.0
         self.assertTrue(self.check())
 
+    def setup_visibility(self, handle, mask0, mask1):
+        self.offsets["dwLocalPlayerController"] = 400
+        self.offsets["m_hPlayerPawn"] = 8
+        self.offsets["m_entitySpottedState"] = 300
+        self.offsets["m_bSpottedByMask"] = 8
+        self.values[1400] = 6000
+        self.values[6008] = handle
+        self.values[7308] = mask0
+        self.values[7312] = mask1
+        self.config["check_visibility"] = True
+
+    def test_own_spotted_bit_allows_shot(self):
+        self.setup_visibility(handle=6, mask0=1 << 5, mask1=0)
+        self.assertTrue(self.check())
+
+    def test_other_slot_bit_blocks_shot(self):
+        self.setup_visibility(handle=6, mask0=1 << 4, mask1=0)
+        self.assertFalse(self.check())
+
+    def test_slot_zero_boundary(self):
+        self.setup_visibility(handle=1, mask0=1, mask1=0)
+        self.assertTrue(self.check())
+        self.values[7308] = 2
+        self.assertFalse(self.check())
+
+    def test_slot_63_boundary(self):
+        self.setup_visibility(handle=64, mask0=0, mask1=1 << 31)
+        self.assertTrue(self.check())
+        self.values[7312] = 1
+        self.assertFalse(self.check())
+
+    def test_controller_zero_skips_check(self):
+        self.setup_visibility(handle=6, mask0=0, mask1=0)
+        self.values[1400] = 0
+        self.assertTrue(self.check())
+
+    def test_slot_out_of_range_skips_check(self):
+        self.setup_visibility(handle=0, mask0=0, mask1=0)
+        self.assertTrue(self.check())
+
+    def test_visibility_disabled_ignores_mask(self):
+        self.setup_visibility(handle=6, mask0=0, mask1=0)
+        self.config["check_visibility"] = False
+        self.assertTrue(self.check())
+
     def test_disabled_checks_do_not_read(self):
         self.offsets["m_bInReload"] = 40
         self.offsets["m_pClippingWeapon"] = 50
@@ -253,22 +306,23 @@ class DecideTests(unittest.TestCase):
         self.shooter.arm(0.0, 0.0, 0.01)
         self.shooter.tick(0.0)
 
-    def test_invalid_target_releases(self):
-        self.assertEqual(main.decide(False, True, False, self.shooter), "release")
+    def test_invalid_target_waits_when_idle(self):
+        self.assertEqual(main.decide(False, True, False, self.shooter), "wait")
+        self.assertEqual(main.decide(False, True, True, self.shooter), "wait")
 
-    def test_invalid_target_user_lmb_cancels(self):
-        self.assertEqual(main.decide(False, True, True, self.shooter), "cancel")
-
-    def test_invalid_target_our_press_releases(self):
-        # pressed=True iken lmb_down bizim enjeksiyonumuz; maske dongude,
-        # decide pressed iken release dusmeli
+    def test_invalid_target_pressed_releases(self):
         self.press()
         self.assertEqual(main.decide(False, True, True, self.shooter), "release")
+
+    def test_invalid_target_armed_cancels(self):
+        self.shooter.arm(0.0, 0.01, 0.01)
+        self.assertEqual(main.decide(False, True, False, self.shooter), "cancel")
 
     def test_valid_target_user_lmb_cancels(self):
         self.assertEqual(main.decide(True, True, True, self.shooter), "cancel")
 
-    def test_valid_target_our_press_waits(self):
+    def test_valid_target_pressed_lmb_waits(self):
+        # lmb_down bizim enjeksiyonumuz da olabilir; pressed iken cancel a dusmemeli
         self.press()
         action = main.decide(True, True, True, self.shooter)
         self.assertEqual(action, "wait")
@@ -281,7 +335,7 @@ class DecideTests(unittest.TestCase):
 
     def test_guard_off_ignores_lmb(self):
         self.assertEqual(main.decide(True, False, True, self.shooter), "arm")
-        self.assertEqual(main.decide(False, False, True, self.shooter), "release")
+        self.assertEqual(main.decide(False, False, True, self.shooter), "wait")
 
 
 class ShooterTests(unittest.TestCase):
