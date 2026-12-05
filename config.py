@@ -33,6 +33,11 @@ DEFAULT_CONFIG = {
     "check_visibility": False,
     "ping_compensation": False,
     "ping_scale": 1.0,
+    "aim_enabled": False,
+    "aim_fov": 10.0,
+    "aim_smooth": 0.15,
+    "aim_eye_height": 64.0,
+    "mouse_sensitivity": 1.0,
     "flash_limit": 0.15,
     "max_distance": 4000.0,
     "toggle_key": "f8",
@@ -53,7 +58,16 @@ NUMERIC_FIELDS = (
     "request_timeout",
 )
 
-NON_NEGATIVE_FIELDS = ("active_delay", "max_distance", "flash_limit", "ping_scale")
+NON_NEGATIVE_FIELDS = (
+    "active_delay",
+    "max_distance",
+    "flash_limit",
+    "ping_scale",
+    "aim_fov",
+    "aim_smooth",
+    "aim_eye_height",
+    "mouse_sensitivity",
+)
 
 BOOL_FIELDS = (
     "spray_guard",
@@ -63,6 +77,7 @@ BOOL_FIELDS = (
     "check_flash",
     "check_visibility",
     "ping_compensation",
+    "aim_enabled",
 )
 
 MODES = ("tap", "hold")

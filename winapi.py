@@ -9,6 +9,7 @@ shell32 = ctypes.WinDLL("shell32", use_last_error=True)
 
 HIGH_PRIORITY_CLASS = 0x00000080
 INPUT_MOUSE = 0
+MOUSEEVENTF_MOVE = 0x0001
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
 
@@ -87,6 +88,18 @@ def mouse_down():
 
 def mouse_up():
     _send_mouse(MOUSEEVENTF_LEFTUP)
+
+
+def mouse_move(dx, dy):
+    if dx == 0 and dy == 0:
+        return
+    inp = INPUT()
+    inp.type = INPUT_MOUSE
+    inp.mi.dwFlags = MOUSEEVENTF_MOVE
+    inp.mi.dx = dx
+    inp.mi.dy = dy
+    inp.mi.dwExtraInfo = None
+    user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
 
 
 def foreground_hwnd():

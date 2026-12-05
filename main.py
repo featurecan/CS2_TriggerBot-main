@@ -1,5 +1,7 @@
 # Made by im-razvan - CS2 TriggerBot W/O Memory Writing
 import logging
+import math
+import struct
 import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -19,6 +21,8 @@ OPTIONAL_OFFSETS = (
     "m_bInReload",
     "m_hController",
     "m_iPing",
+    "m_modelState",
+    "m_angEyeAngles",
     "m_entitySpottedState",
     "m_bSpottedByMask",
     "m_pWeaponServices",
@@ -75,6 +79,8 @@ def load_offsets(client):
         "dwViewMatrix": _try_offset(client, "dwViewMatrix"),
         "m_hController": client.try_get("C_BasePlayerPawn", "m_hController"),
         "m_iPing": client.try_get("CCSPlayerController", "m_iPing"),
+        "m_modelState": client.try_get("CSkeletonInstance", "m_modelState"),
+        "m_angEyeAngles": client.try_get("C_CSPlayerPawn", "m_angEyeAngles"),
         "m_entitySpottedState": client.try_get("C_CSPlayerPawnBase", "m_entitySpottedState")
         or client.try_get("C_CSPlayerPawn", "m_entitySpottedState"),
         "m_bSpottedByMask": client.try_get("EntitySpottedState_t", "m_bSpottedByMask"),
@@ -95,6 +101,89 @@ def load_offsets(client):
 
 
 _VIS_LOG_TS = {"t": 0.0}
+BONE_COUNT = 32
+BONE_STRIDE = 32
+BONE_ARRAY_PTR = 0x80
+
+
+def _read_vec3(pm, addr):
+    return struct.unpack("fff", pm.read_bytes(addr, 12))
+
+
+def _norm_angle(a):
+    while a > 180.0:
+        a -= 360.0
+    while a < -180.0:
+        a += 360.0
+    return a
+
+
+def _enemy_entities(pm, entity_list, offsets, my_team):
+    """Slow full scan — call ~1 Hz. Returns live enemy entity pointers."""
+    out = []
+    for chunk in range(64):
+        entry = pm.read_longlong(entity_list + 8 * chunk + 0x10)
+        if not _valid_ptr(entry):
+            continue
+        for i in range(512):
+            ent = pm.read_longlong(entry + 112 * i)
+            if not _valid_ptr(ent):
+                continue
+            try:
+                hp = pm.read_int(ent + offsets["m_iHealth"])
+                if not (0 < hp <= 300):
+                    continue
+                if pm.read_int(ent + offsets["m_iTeamNum"]) == my_team:
+                    continue
+                node = pm.read_longlong(ent + offsets["m_pGameSceneNode"])
+                if _valid_ptr(node):
+                    out.append(ent)
+            except Exception:
+                continue
+    return out
+
+
+def aim_step(pm, offsets, config, enemies, eye_pos, yaw, pitch, slot=-1):
+    """Move view toward the bone closest to the crosshair. Returns True if moved."""
+    best = None
+    ex, ey, ez = eye_pos
+    spotted_off = offsets["m_entitySpottedState"]
+    mask_off = offsets["m_bSpottedByMask"]
+    for ent in enemies:
+        try:
+            if pm.read_int(ent + offsets["m_iHealth"]) <= 0:
+                continue
+            if config["check_visibility"] and 0 <= slot < 64 \
+                    and spotted_off and mask_off:
+                mask = pm.read_uint(ent + spotted_off + mask_off + 4 * (slot >> 5))
+                if not (mask & (1 << (slot & 31))):
+                    continue
+            node = pm.read_longlong(ent + offsets["m_pGameSceneNode"])
+            if not _valid_ptr(node):
+                continue
+            bones = pm.read_longlong(node + offsets["m_modelState"] + BONE_ARRAY_PTR)
+            if not _valid_ptr(bones):
+                continue
+            for b in range(BONE_COUNT):
+                bx, by, bz = _read_vec3(pm, bones + b * BONE_STRIDE)
+                dx, dy, dz = bx - ex, by - ey, bz - ez
+                flat = math.sqrt(dx * dx + dy * dy)
+                dyaw = _norm_angle(math.degrees(math.atan2(dy, dx)) - yaw)
+                dpitch = _norm_angle(-math.degrees(math.atan2(dz, flat)) - pitch)
+                score = abs(dyaw) + abs(dpitch)
+                if abs(dyaw) <= config["aim_fov"] and (best is None or score < best[0]):
+                    best = (score, dyaw, dpitch)
+        except Exception:
+            continue
+    if best is None:
+        return False
+    _, dyaw, dpitch = best
+    sens = config["mouse_sensitivity"] * 0.022
+    winapi.mouse_move(
+        int(round(-dyaw / sens * config["aim_smooth"])),
+        int(round(dpitch / sens * config["aim_smooth"])),
+    )
+    return True
 
 
 def _local_slot(pm, player, offsets):
@@ -356,6 +445,8 @@ def main():
     last_error = {"key": None, "ts": 0.0}
     ping_ms = 0.0
     ping_ts = 0.0
+    enemies = []
+    enemies_ts = 0.0
 
     def warn_once(key, message):
         now = time.monotonic()
@@ -438,6 +529,25 @@ def main():
                     delay = uniform(config["shot_delay_min"], config["shot_delay_max"])
                     if config["ping_compensation"]:
                         delay = max(0.0, delay - ping_ms * config["ping_scale"] / 1000.0)
+
+                if config["aim_enabled"] and pm is not None:
+                    player = pm.read_longlong(client_base + offsets["dwLocalPlayerPawn"])
+                    entity_list = pm.read_longlong(client_base + offsets["dwEntityList"])
+                    if _valid_ptr(player) and _valid_ptr(entity_list):
+                        if now - enemies_ts >= 1.0:
+                            enemies_ts = now
+                            my_team = pm.read_int(player + offsets["m_iTeamNum"])
+                            enemies = _enemy_entities(pm, entity_list, offsets, my_team)
+                        pnode = pm.read_longlong(player + offsets["m_pGameSceneNode"])
+                        ang_off = offsets["m_angEyeAngles"]
+                        if _valid_ptr(pnode) and ang_off:
+                            ex, ey, ez = _read_vec3(pm, pnode + offsets["m_vecAbsOrigin"])
+                            pitch = pm.read_float(player + ang_off)
+                            yaw = pm.read_float(player + ang_off + 4)
+                            aim_step(pm, offsets, config, enemies,
+                                     (ex, ey, ez + config["aim_eye_height"]),
+                                     yaw, pitch,
+                                     _local_slot(pm, player, offsets))
                     hold = None
                     if config["mode"] == "tap":
                         hold = uniform(config["release_delay_min"], config["release_delay_max"])
