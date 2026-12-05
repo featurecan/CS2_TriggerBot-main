@@ -21,7 +21,8 @@ OPTIONAL_OFFSETS = (
     "m_hPlayerPawn",
     "m_entitySpottedState",
     "m_bSpottedByMask",
-    "m_pClippingWeapon",
+    "m_pWeaponServices",
+    "m_hActiveWeapon",
     "m_iClip1",
     "m_AttributeManager",
     "m_Item",
@@ -75,9 +76,10 @@ def load_offsets(client):
         "m_entitySpottedState": client.try_get("C_CSPlayerPawnBase", "m_entitySpottedState")
         or client.try_get("C_CSPlayerPawn", "m_entitySpottedState"),
         "m_bSpottedByMask": client.try_get("EntitySpottedState_t", "m_bSpottedByMask"),
-        "m_bInReload": client.try_get("C_CSPlayerPawn", "m_bInReload"),
-        "m_pClippingWeapon": client.try_get("C_CSPlayerPawn", "m_pClippingWeapon")
-        or client.try_get("C_CSPlayerPawnBase", "m_pClippingWeapon"),
+        "m_bInReload": client.try_get("C_CSWeaponBase", "m_bInReload")
+        or client.try_get("C_CSPlayerPawn", "m_bInReload"),
+        "m_pWeaponServices": client.try_get("C_BasePlayerPawn", "m_pWeaponServices"),
+        "m_hActiveWeapon": client.try_get("CPlayer_WeaponServices", "m_hActiveWeapon"),
         "m_iClip1": client.try_get("C_BasePlayerWeapon", "m_iClip1"),
         "m_AttributeManager": client.try_get("C_EconEntity", "m_AttributeManager"),
         "m_Item": client.try_get("C_AttributeContainer", "m_Item"),
@@ -93,12 +95,36 @@ def load_offsets(client):
 _VIS_LOG_TS = {"t": 0.0}
 
 
-def enemy_in_crosshair(pm, client_base, offsets, config):
+def _trace(trace, key, value):
+    if trace is not None:
+        trace[key] = value
+
+
+def _entity_at(pm, entity_list, index, trace=None, key="entity"):
+    entry = pm.read_longlong(entity_list + 0x8 * (index >> 9) + 0x10)
+    _trace(trace, key + "_entry", entry)
+    if not entry:
+        return 0
+    entity = pm.read_longlong(entry + 120 * (index & 0x1FF))
+    _trace(trace, key, entity)
+    return entity
+
+
+def enemy_in_crosshair(pm, client_base, offsets, config, trace=None):
+    if trace is not None:
+        trace.clear()
+
     player = pm.read_longlong(client_base + offsets["dwLocalPlayerPawn"])
+    _trace(trace, "player", player)
     if not player:
         return False
 
     if pm.read_int(player + offsets["m_iHealth"]) <= 0:
+        return False
+
+    entity_list = pm.read_longlong(client_base + offsets["dwEntityList"])
+    _trace(trace, "entity_list", entity_list)
+    if not entity_list:
         return False
 
     flash_off = offsets["m_flFlashDuration"]
@@ -106,14 +132,23 @@ def enemy_in_crosshair(pm, client_base, offsets, config):
         if pm.read_float(player + flash_off) > config["flash_limit"]:
             return False
 
-    reload_off = offsets["m_bInReload"]
-    if config["check_reload"] and reload_off and pm.read_int(player + reload_off):
-        return False
-
     weapon = 0
-    weapon_off = offsets["m_pClippingWeapon"]
-    if (config["check_ammo"] or config["scoped_only"]) and weapon_off:
-        weapon = pm.read_longlong(player + weapon_off)
+    services_off = offsets["m_pWeaponServices"]
+    handle_off = offsets["m_hActiveWeapon"]
+    want_weapon = config["check_ammo"] or config["check_reload"] or config["scoped_only"]
+    if want_weapon and services_off and handle_off:
+        services = pm.read_longlong(player + services_off)
+        _trace(trace, "weapon_services", services)
+        if services:
+            handle = pm.read_int(services + handle_off)
+            weapon_idx = handle & 0x7FFF
+            _trace(trace, "weapon_idx", weapon_idx)
+            if 0 < weapon_idx < 0x4000:
+                weapon = _entity_at(pm, entity_list, weapon_idx, trace, "weapon")
+
+    if weapon and config["check_reload"] and offsets["m_bInReload"]:
+        if pm.read_int(weapon + offsets["m_bInReload"]):
+            return False
 
     if weapon and config["check_ammo"] and offsets["m_iClip1"]:
         if pm.read_int(weapon + offsets["m_iClip1"]) == 0:
@@ -130,18 +165,11 @@ def enemy_in_crosshair(pm, client_base, offsets, config):
                 return False
 
     entity_id = pm.read_int(player + offsets["m_iIDEntIndex"])
+    _trace(trace, "entity_id", entity_id)
     if entity_id <= 0 or entity_id >= 0x4000:
         return False
 
-    entity_list = pm.read_longlong(client_base + offsets["dwEntityList"])
-    if not entity_list:
-        return False
-
-    entity_entry = pm.read_longlong(entity_list + 0x8 * (entity_id >> 9) + 0x10)
-    if not entity_entry:
-        return False
-
-    entity = pm.read_longlong(entity_entry + 120 * (entity_id & 0x1FF))
+    entity = _entity_at(pm, entity_list, entity_id, trace)
     if not entity:
         return False
 
@@ -311,6 +339,7 @@ def main():
     shooter = Shooter()
     consecutive_errors = 0
     hwnd_misses = 0
+    trace = {}
     enabled = True
     toggle_was_down = False
     last_error = {"key": None, "ts": 0.0}
@@ -378,7 +407,7 @@ def main():
                     time.sleep(config["idle_delay"])
                     continue
 
-                target_valid = enemy_in_crosshair(pm, client_base, offsets, config)
+                target_valid = enemy_in_crosshair(pm, client_base, offsets, config, trace)
                 lmb_down = bool(config["spray_guard"] and winapi.key_down(VK_LMB))
                 action = decide(target_valid, config["spray_guard"], lmb_down, shooter)
                 if action == "release":
@@ -404,8 +433,8 @@ def main():
                 consecutive_errors += 1
                 warn_once(
                     f"{type(exc).__name__}:{exc}",
-                    "Memory error %d/%d: %s"
-                    % (consecutive_errors, config["max_errors_before_reconnect"], exc),
+                    "Memory error %d/%d: %s chain=%s"
+                    % (consecutive_errors, config["max_errors_before_reconnect"], exc, trace),
                 )
                 time.sleep(config["error_retry_delay"])
 

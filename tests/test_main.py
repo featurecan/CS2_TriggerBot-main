@@ -105,7 +105,8 @@ class TriggerLogicTests(unittest.TestCase):
             "m_iTeamNum": 20,
             "m_iHealth": 30,
             "m_bInReload": 0,
-            "m_pClippingWeapon": 0,
+            "m_pWeaponServices": 0,
+            "m_hActiveWeapon": 0,
             "m_iClip1": 0,
             "m_AttributeManager": 0,
             "m_Item": 0,
@@ -158,61 +159,50 @@ class TriggerLogicTests(unittest.TestCase):
         self.values[5010] = 0x5000
         self.assertFalse(self.check())
 
-    def test_reload_blocks_shot(self):
+    def setup_weapon(self, clip=30, reload=0, defidx=7, scoped=1):
+        self.offsets["m_pWeaponServices"] = 50
+        self.offsets["m_hActiveWeapon"] = 4
         self.offsets["m_bInReload"] = 40
-        self.values[5040] = 1
+        self.offsets["m_iClip1"] = 10
+        self.offsets["m_AttributeManager"] = 100
+        self.offsets["m_Item"] = 16
+        self.offsets["m_iItemDefinitionIndex"] = 8
+        self.offsets["m_bIsScoped"] = 60
+        self.values[5050] = 8500
+        self.values[8504] = 0x12340006
+        self.values[11720] = 8000
+        self.values[8010] = clip
+        self.values[8040] = reload
+        self.values[8124] = defidx
+        self.values[5060] = scoped
+
+    def test_reload_blocks_shot(self):
+        self.setup_weapon(reload=1)
         self.config["check_reload"] = True
         self.assertFalse(self.check())
 
     def test_empty_clip_blocks_shot(self):
-        self.offsets["m_pClippingWeapon"] = 50
-        self.offsets["m_iClip1"] = 10
-        self.values[5050] = 8000
-        self.values[8010] = 0
+        self.setup_weapon(clip=0)
         self.config["check_ammo"] = True
         self.assertFalse(self.check())
 
     def test_clip_with_ammo_allows_shot(self):
-        self.offsets["m_pClippingWeapon"] = 50
-        self.offsets["m_iClip1"] = 10
-        self.values[5050] = 8000
-        self.values[8010] = 30
+        self.setup_weapon(clip=30)
         self.config["check_ammo"] = True
         self.assertTrue(self.check())
 
     def test_unscoped_sniper_blocked(self):
-        self.offsets["m_pClippingWeapon"] = 50
-        self.offsets["m_AttributeManager"] = 100
-        self.offsets["m_Item"] = 16
-        self.offsets["m_iItemDefinitionIndex"] = 8
-        self.offsets["m_bIsScoped"] = 60
-        self.values[5050] = 8000
-        self.values[8124] = 9
-        self.values[5060] = 0
+        self.setup_weapon(defidx=9, scoped=0)
         self.config["scoped_only"] = True
         self.assertFalse(self.check())
 
     def test_scoped_sniper_allowed(self):
-        self.offsets["m_pClippingWeapon"] = 50
-        self.offsets["m_AttributeManager"] = 100
-        self.offsets["m_Item"] = 16
-        self.offsets["m_iItemDefinitionIndex"] = 8
-        self.offsets["m_bIsScoped"] = 60
-        self.values[5050] = 8000
-        self.values[8124] = 9
-        self.values[5060] = 1
+        self.setup_weapon(defidx=9, scoped=1)
         self.config["scoped_only"] = True
         self.assertTrue(self.check())
 
     def test_non_sniper_unaffected_by_scoped_only(self):
-        self.offsets["m_pClippingWeapon"] = 50
-        self.offsets["m_AttributeManager"] = 100
-        self.offsets["m_Item"] = 16
-        self.offsets["m_iItemDefinitionIndex"] = 8
-        self.offsets["m_bIsScoped"] = 60
-        self.values[5050] = 8000
-        self.values[8124] = 7
-        self.values[5060] = 0
+        self.setup_weapon(defidx=7, scoped=0)
         self.config["scoped_only"] = True
         self.assertTrue(self.check())
 
@@ -286,13 +276,8 @@ class TriggerLogicTests(unittest.TestCase):
         self.assertTrue(self.check())
 
     def test_disabled_checks_do_not_read(self):
-        self.offsets["m_bInReload"] = 40
-        self.offsets["m_pClippingWeapon"] = 50
-        self.offsets["m_iClip1"] = 10
+        self.setup_weapon(clip=0, reload=1, defidx=9, scoped=0)
         self.offsets["m_flFlashDuration"] = 70
-        self.values[5040] = 1
-        self.values[5050] = 8000
-        self.values[8010] = 0
         self.values[5070] = 9.9
         self.assertTrue(self.check())
 
