@@ -94,6 +94,14 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_config(path)
 
+    def test_zero_flash_limit_allowed(self):
+        config = DEFAULT_CONFIG.copy()
+        config["flash_limit"] = 0
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "config.json"
+            path.write_text(json.dumps(config), encoding="utf-8")
+            self.assertEqual(load_config(path)["flash_limit"], 0)
+
     def test_negative_max_distance_fails(self):
         config = DEFAULT_CONFIG.copy()
         config["max_distance"] = -1

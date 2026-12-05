@@ -40,11 +40,10 @@ NUMERIC_FIELDS = (
     "shot_delay_max",
     "release_delay_min",
     "release_delay_max",
-    "flash_limit",
     "request_timeout",
 )
 
-NON_NEGATIVE_FIELDS = ("active_delay", "max_distance")
+NON_NEGATIVE_FIELDS = ("active_delay", "max_distance", "flash_limit")
 
 BOOL_FIELDS = ("spray_guard", "scoped_only", "check_ammo", "check_reload", "check_flash")
 

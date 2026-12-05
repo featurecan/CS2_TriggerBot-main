@@ -14,6 +14,8 @@ winapi_stub.key_down = lambda vk: False
 winapi_stub.mouse_down = lambda: mouse_calls.append("down")
 winapi_stub.mouse_up = lambda: mouse_calls.append("up")
 winapi_stub.foreground_title = lambda: ""
+winapi_stub.foreground_hwnd = lambda: 0
+winapi_stub.find_window = lambda title: 0
 winapi_stub.is_admin = lambda: True
 _VKS = {"shift": 0x10, "ctrl": 0x11, "f8": 0x77, "f9": 0x78}
 
@@ -283,6 +285,13 @@ class ShooterTests(unittest.TestCase):
         self.shooter.tick(1.0)
         self.assertEqual(mouse_calls, [])
         self.assertFalse(self.shooter.busy())
+
+    def test_cancel_while_pressed_sends_no_up(self):
+        self.shooter.arm(0.0, 0.0, 0.01)
+        self.shooter.tick(0.0)
+        self.shooter.cancel()
+        self.shooter.release()
+        self.assertEqual(mouse_calls, ["down"])
 
     def test_release_without_press_is_quiet(self):
         self.shooter.release()
