@@ -1,18 +1,18 @@
 # Made by im-razvan - CS2 TriggerBot W/O Memory Writing
 import logging
 import time
+from logging.handlers import RotatingFileHandler
 from random import uniform
 
-import keyboard
 import pymem
+import pymem.exception
 import pymem.process
-from pynput.mouse import Button, Controller
-from win32gui import GetForegroundWindow, GetWindowText
 
+import winapi
 from config import load_config
 from offsets import Client
 
-mouse = Controller()
+VK_LMB = 0x01
 
 
 def attach_process(process_name):
@@ -29,6 +29,8 @@ def attach_process(process_name):
 
 
 def close_process(pm):
+    if pm is None:
+        return
     try:
         pm.close_process()
     except Exception as exc:
@@ -50,8 +52,11 @@ def enemy_in_crosshair(pm, client_base, offsets):
     if not player:
         return False
 
+    if pm.read_int(player + offsets["m_iHealth"]) <= 0:
+        return False
+
     entity_id = pm.read_int(player + offsets["m_iIDEntIndex"])
-    if entity_id <= 0:
+    if entity_id <= 0 or entity_id >= 0x4000:
         return False
 
     entity_list = pm.read_longlong(client_base + offsets["dwEntityList"])
@@ -74,28 +79,74 @@ def enemy_in_crosshair(pm, client_base, offsets):
     return pm.read_int(entity + offsets["m_iHealth"]) > 0
 
 
-def click_mouse(config):
-    time.sleep(uniform(config["shot_delay_min"], config["shot_delay_max"]))
-    mouse.press(Button.left)
-    try:
-        time.sleep(uniform(config["release_delay_min"], config["release_delay_max"]))
-    finally:
-        mouse.release(Button.left)
+class Shooter:
+    def __init__(self):
+        self.press_at = None
+        self.release_at = None
+        self.hold = None
+        self.pressed = False
+
+    def arm(self, now, delay, hold):
+        self.press_at = now + delay
+        self.hold = hold
+
+    def tick(self, now):
+        if self.press_at is not None and now >= self.press_at:
+            winapi.mouse_down()
+            self.pressed = True
+            self.press_at = None
+            self.release_at = None if self.hold is None else now + self.hold
+        if self.pressed and self.release_at is not None and now >= self.release_at:
+            winapi.mouse_up()
+            self.pressed = False
+            self.release_at = None
+
+    def busy(self):
+        return self.pressed or self.press_at is not None
+
+    def cancel(self):
+        self.press_at = None
+        self.release_at = None
+        self.pressed = False
+
+    def release(self):
+        self.press_at = None
+        self.release_at = None
+        if self.pressed:
+            winapi.mouse_up()
+            self.pressed = False
+
+
+def setup_logging(config):
+    file_handler = RotatingFileHandler(
+        config["log_file"], maxBytes=1_000_000, backupCount=3, encoding="utf-8"
+    )
+    file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s: %(message)s"))
+    console = logging.StreamHandler()
+    console.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[file_handler, console])
 
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-
     try:
         config = load_config()
     except ValueError as exc:
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
         logging.error("%s", exc)
         return 1
 
+    setup_logging(config)
+
+    if not winapi.is_admin():
+        logging.error("Yonetici olarak calistir")
+        return 1
+
     try:
-        keyboard.is_pressed(config["trigger_key"])
-    except Exception as exc:
-        logging.error("Invalid trigger_key %r: %s", config["trigger_key"], exc)
+        trigger_vk = winapi.vk_from_name(config["trigger_key"])
+        toggle_vk = winapi.vk_from_name(config["toggle_key"])
+        exit_vk = winapi.vk_from_name(config["exit_key"])
+    except ValueError as exc:
+        logging.error("%s", exc)
         return 1
 
     try:
@@ -105,28 +156,96 @@ def main():
         logging.error("Unable to load offsets: %s", exc)
         return 1
 
+    pm = None
+    client_base = 0
     try:
         pm, client_base = attach_process(config["process_name"])
+    except pymem.exception.WinAPIError as exc:
+        if getattr(exc, "error_code", None) == 5:
+            logging.error("Yonetici olarak calistir")
+            return 1
+        logging.warning("Attach failed: %s", exc)
     except Exception as exc:
-        logging.error("Open Counter-Strike 2 before starting the bot. (%s)", exc)
-        return 1
+        logging.warning("CS2 acik degil veya hazir degil, bekleniyor: %s", exc)
 
-    print(f"[-] TriggerBot started.\n[-] Trigger key: {config['trigger_key'].upper()}")
+    print(
+        f"[-] TriggerBot started.\n"
+        f"[-] Trigger key: {config['trigger_key'].upper()}\n"
+        f"[-] Toggle: {config['toggle_key'].upper()}  Exit: {config['exit_key'].upper()}"
+    )
+    shooter = Shooter()
     consecutive_errors = 0
+    enabled = True
+    toggle_was_down = False
+    last_error = {"key": None, "ts": 0.0}
 
+    def warn_once(key, message):
+        now = time.monotonic()
+        if key != last_error["key"] or now - last_error["ts"] >= 1.0:
+            logging.warning("%s", message)
+            last_error["key"] = key
+            last_error["ts"] = now
+
+    winapi.time_begin()
+    winapi.set_high_priority()
     try:
         while True:
             try:
-                if GetWindowText(GetForegroundWindow()) != config["window_title"]:
+                now = time.perf_counter()
+
+                if winapi.key_down(exit_vk):
+                    break
+
+                toggle_down = winapi.key_down(toggle_vk)
+                if toggle_down and not toggle_was_down:
+                    enabled = not enabled
+                    logging.info("TriggerBot %s", "ON" if enabled else "OFF")
+                    if not enabled:
+                        shooter.release()
+                toggle_was_down = toggle_down
+
+                if not enabled:
+                    time.sleep(config["idle_delay"])
+                    continue
+
+                if winapi.foreground_title() != config["window_title"]:
+                    shooter.release()
                     time.sleep(config["focus_delay"])
                     continue
 
-                if keyboard.is_pressed(config["trigger_key"]):
-                    if enemy_in_crosshair(pm, client_base, offsets):
-                        click_mouse(config)
-                    time.sleep(config["active_delay"])
-                else:
+                shooter.tick(now)
+
+                if not winapi.key_down(trigger_vk):
+                    shooter.release()
                     time.sleep(config["idle_delay"])
+                    continue
+
+                if pm is None:
+                    try:
+                        pm, client_base = attach_process(config["process_name"])
+                    except Exception as exc:
+                        warn_once(f"attach:{exc}", f"Reattach failed: {exc}")
+                        time.sleep(config["reconnect_delay"])
+                    else:
+                        logging.info("Reattached to %s", config["process_name"])
+                        consecutive_errors = 0
+                    continue
+
+                if not enemy_in_crosshair(pm, client_base, offsets):
+                    shooter.release()
+                elif shooter.busy():
+                    pass
+                elif config["spray_guard"] and winapi.key_down(VK_LMB):
+                    shooter.cancel()
+                else:
+                    delay = uniform(config["shot_delay_min"], config["shot_delay_max"])
+                    hold = None
+                    if config["mode"] == "tap":
+                        hold = uniform(config["release_delay_min"], config["release_delay_max"])
+                    shooter.arm(now, delay, hold)
+
+                if not shooter.busy():
+                    time.sleep(config["active_delay"])
 
                 consecutive_errors = 0
             except KeyboardInterrupt:
@@ -134,25 +253,22 @@ def main():
                 break
             except Exception as exc:
                 consecutive_errors += 1
-                logging.warning(
-                    "Memory error %d/%d: %s",
-                    consecutive_errors,
-                    config["max_errors_before_reconnect"],
-                    exc,
+                warn_once(
+                    f"{type(exc).__name__}:{exc}",
+                    "Memory error %d/%d: %s"
+                    % (consecutive_errors, config["max_errors_before_reconnect"], exc),
                 )
                 time.sleep(config["error_retry_delay"])
 
                 if consecutive_errors >= config["max_errors_before_reconnect"]:
                     close_process(pm)
-                    try:
-                        pm, client_base = attach_process(config["process_name"])
-                    except Exception as reconnect_error:
-                        logging.warning("Reattach failed: %s", reconnect_error)
-                    else:
-                        logging.info("Reattached to %s", config["process_name"])
-                        consecutive_errors = 0
+                    pm = None
+                    client_base = 0
+                    consecutive_errors = 0
     finally:
+        shooter.release()
         close_process(pm)
+        winapi.time_end()
 
     return 0
 
