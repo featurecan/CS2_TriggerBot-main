@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import types
@@ -43,12 +44,34 @@ class OffsetTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             client.get("C_BaseEntity", "missing")
 
+    def test_try_get_returns_zero_on_missing(self):
+        client = self.make_client()
+        self.assertEqual(client.try_get("C_BaseEntity", "m_iHealth"), 45)
+        self.assertEqual(client.try_get("C_BaseEntity", "missing"), 0)
+        self.assertEqual(client.try_get("Nope", "missing"), 0)
+
     def test_cache_roundtrip(self):
         client = self.make_client()
         with tempfile.TemporaryDirectory() as temp_dir:
             client.cache_path = Path(temp_dir) / "cache.json"
             client._write_cache(client.offsets, client.clientdll)
+            data = json.loads(client.cache_path.read_text(encoding="utf-8"))
+            self.assertIsInstance(data["ts"], int)
             self.assertEqual(client._read_cache(), (client.offsets, client.clientdll))
+
+    def test_stale_cache_warns_but_returns(self):
+        client = self.make_client()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            client.cache_path = Path(temp_dir) / "cache.json"
+            payload = {
+                "offsets": client.offsets,
+                "client_dll": client.clientdll,
+                "ts": 1,
+            }
+            client.cache_path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertLogs(level="WARNING"):
+                result = client._read_cache()
+            self.assertEqual(result, (client.offsets, client.clientdll))
 
     def test_validate_payload_requires_schema(self):
         valid_offsets = {"client.dll": {"dwEntityList": 1, "dwLocalPlayerPawn": 2}}
