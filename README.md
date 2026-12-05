@@ -54,6 +54,8 @@ Edit `config.json`:
 | `check_reload` | Do not fire while reloading |
 | `check_flash` | Do not fire while flashed over `flash_limit` seconds |
 | `check_visibility` | Only fire on targets spotted by you (`m_bSpottedByMask` bit) |
+| `ping_compensation` | Subtract `ping_scale * ping` ms from shot delay |
+| `ping_scale` | Fraction of ping subtracted from shot delay (1.0 = full) |
 | `flash_limit` | Flash duration threshold in seconds |
 | `max_distance` | Max target distance in game units (`0` = unlimited) |
 | `ping_compensation` | Subtract `ping_ms * ping_scale` from shot delay (fires earlier on high ping) |
