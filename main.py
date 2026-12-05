@@ -10,7 +10,7 @@ import pymem.exception
 import pymem.process
 
 import winapi
-from config import load_config
+from config import base_dir, load_config
 from offsets import Client
 
 VK_LMB = 0x01
@@ -244,7 +244,7 @@ class Shooter:
 def setup_logging(config):
     log_path = Path(config["log_file"])
     if not log_path.is_absolute():
-        log_path = Path(__file__).parent / log_path
+        log_path = base_dir() / log_path
     file_handler = RotatingFileHandler(
         log_path, maxBytes=1_000_000, backupCount=3, encoding="utf-8"
     )

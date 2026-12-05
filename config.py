@@ -1,7 +1,14 @@
 import json
+import sys
 from pathlib import Path
 
 from winapi import vk_from_name
+
+
+def base_dir():
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent
+    return Path(__file__).parent
 
 DEFAULT_CONFIG = {
     "trigger_key": "shift",
@@ -109,7 +116,7 @@ def validate_config(config):
     return config
 
 
-DEFAULT_CONFIG_PATH = Path(__file__).with_name("config.json")
+DEFAULT_CONFIG_PATH = base_dir() / "config.json"
 
 
 def load_config(path=None):
