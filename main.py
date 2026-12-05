@@ -17,8 +17,7 @@ VK_LMB = 0x01
 SNIPER_IDS = {9, 40, 11, 38}
 OPTIONAL_OFFSETS = (
     "m_bInReload",
-    "dwLocalPlayerController",
-    "m_hPlayerPawn",
+    "m_hController",
     "m_entitySpottedState",
     "m_bSpottedByMask",
     "m_pWeaponServices",
@@ -71,8 +70,7 @@ def load_offsets(client):
         "m_iTeamNum": client.get("C_BaseEntity", "m_iTeamNum"),
         "m_iHealth": client.get("C_BaseEntity", "m_iHealth"),
         "dwLocalPlayerController": _try_offset(client, "dwLocalPlayerController"),
-        "m_hPlayerPawn": client.try_get("CBasePlayerController", "m_hPlayerPawn")
-        or client.try_get("CCSPlayerController", "m_hPlayerPawn"),
+        "m_hController": client.try_get("C_BasePlayerPawn", "m_hController"),
         "m_entitySpottedState": client.try_get("C_CSPlayerPawnBase", "m_entitySpottedState")
         or client.try_get("C_CSPlayerPawn", "m_entitySpottedState"),
         "m_bSpottedByMask": client.try_get("EntitySpottedState_t", "m_bSpottedByMask"),
@@ -95,19 +93,26 @@ def load_offsets(client):
 _VIS_LOG_TS = {"t": 0.0}
 
 
+def _local_slot(pm, player, offsets):
+    ctrl_off = offsets["m_hController"]
+    if not ctrl_off:
+        return -1
+    return (pm.read_int(player + ctrl_off) & 0x7FFF) - 1
+
+
 def _trace(trace, key, value):
     if trace is not None:
         trace[key] = value
 
 
 def _valid_ptr(value):
-    return 0x10000 <= value <= 0x00007FFFFFFFFFFF
+    return 0x1000000000 <= value <= 0x00007FFFFFFFFFFF
 
 
 def _entity_at(pm, entity_list, index, trace=None, key="entity"):
     entry = pm.read_longlong(entity_list + 0x8 * (index >> 9) + 0x10)
     _trace(trace, key + "_entry", entry)
-    if not entry:
+    if not _valid_ptr(entry):
         return 0
     entity = pm.read_longlong(entry + 120 * (index & 0x1FF))
     _trace(trace, key, entity)
@@ -120,7 +125,7 @@ def enemy_in_crosshair(pm, client_base, offsets, config, trace=None):
 
     player = pm.read_longlong(client_base + offsets["dwLocalPlayerPawn"])
     _trace(trace, "player", player)
-    if not player:
+    if not _valid_ptr(player):
         return False
 
     if pm.read_int(player + offsets["m_iHealth"]) <= 0:
@@ -128,7 +133,7 @@ def enemy_in_crosshair(pm, client_base, offsets, config, trace=None):
 
     entity_list = pm.read_longlong(client_base + offsets["dwEntityList"])
     _trace(trace, "entity_list", entity_list)
-    if not entity_list:
+    if not _valid_ptr(entity_list):
         return False
 
     flash_off = offsets["m_flFlashDuration"]
@@ -149,6 +154,8 @@ def enemy_in_crosshair(pm, client_base, offsets, config, trace=None):
             _trace(trace, "weapon_idx", weapon_idx)
             if 0 < weapon_idx < 0x4000:
                 weapon = _entity_at(pm, entity_list, weapon_idx, trace, "weapon")
+    if not _valid_ptr(weapon):
+        weapon = 0
 
     if weapon and config["check_reload"] and offsets["m_bInReload"]:
         if pm.read_int(weapon + offsets["m_bInReload"]):
@@ -174,7 +181,7 @@ def enemy_in_crosshair(pm, client_base, offsets, config, trace=None):
         return False
 
     entity = _entity_at(pm, entity_list, entity_id, trace)
-    if not entity:
+    if not _valid_ptr(entity):
         return False
 
     entity_team = pm.read_int(entity + offsets["m_iTeamNum"])
@@ -185,25 +192,19 @@ def enemy_in_crosshair(pm, client_base, offsets, config, trace=None):
     if pm.read_int(entity + offsets["m_iHealth"]) <= 0:
         return False
 
-    ctrl_off = offsets["dwLocalPlayerController"]
-    pawn_handle_off = offsets["m_hPlayerPawn"]
     spotted_off = offsets["m_entitySpottedState"]
     mask_off = offsets["m_bSpottedByMask"]
-    if config["check_visibility"] and ctrl_off and pawn_handle_off and spotted_off and mask_off:
-        controller = pm.read_longlong(client_base + ctrl_off)
-        if _valid_ptr(controller):
-            # m_entitySpottedState is an embedded EntitySpottedState_t on the pawn
-            handle = pm.read_int(controller + pawn_handle_off)
-            slot = (handle & 0x7FFF) - 1
-            if 0 <= slot < 64:
-                mask_base = entity + spotted_off + mask_off
-                mask = pm.read_uint(mask_base + 4 * (slot >> 5))
-                now = time.monotonic()
-                if now - _VIS_LOG_TS["t"] >= 1.0:
-                    _VIS_LOG_TS["t"] = now
-                    logging.info("spotted slot=%d mask=0x%08x", slot, mask)
-                if not (mask & (1 << (slot & 31))):
-                    return False
+    if config["check_visibility"] and spotted_off and mask_off:
+        slot = _local_slot(pm, player, offsets)
+        if 0 <= slot < 64:
+            mask_base = entity + spotted_off + mask_off
+            mask = pm.read_uint(mask_base + 4 * (slot >> 5))
+            now = time.monotonic()
+            if now - _VIS_LOG_TS["t"] >= 1.0:
+                _VIS_LOG_TS["t"] = now
+                logging.info("spotted slot=%d mask=0x%08x", slot, mask)
+            if not (mask & (1 << (slot & 31))):
+                return False
 
     node_off = offsets["m_pGameSceneNode"]
     vec_off = offsets["m_vecAbsOrigin"]

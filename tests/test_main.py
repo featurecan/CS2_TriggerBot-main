@@ -81,6 +81,9 @@ class FakeMemory:
     def read_uint(self, address):
         return self.values.get(address, 0)
 
+    def read_string(self, address, length):
+        return self.values.get(address, "")
+
 
 def make_config(**overrides):
     config = {
@@ -120,16 +123,18 @@ class TriggerLogicTests(unittest.TestCase):
             "m_entitySpottedState": 0,
             "m_bSpottedByMask": 0,
         }
+        self.player = 0x1000000000
+        self.entity = 0x4000000000
         self.values = {
-            1200: 5000,
-            5010: 5,
-            5020: 1,
-            5030: 100,
-            1300: 9000,
-            9016: 11000,
-            11600: 7000,
-            7020: 2,
-            7030: 100,
+            1200: self.player,
+            self.player + 10: 5,
+            self.player + 20: 1,
+            self.player + 30: 100,
+            1300: 0x2000000000,
+            0x2000000010: 0x3000000000,
+            0x3000000258: self.entity,
+            self.entity + 20: 2,
+            self.entity + 30: 100,
         }
         self.config = make_config()
 
@@ -140,23 +145,27 @@ class TriggerLogicTests(unittest.TestCase):
         self.assertTrue(self.check())
 
     def test_same_team_is_ignored(self):
-        self.values[7020] = 1
+        self.values[self.entity + 20] = 1
         self.assertFalse(self.check())
 
     def test_dead_enemy_is_ignored(self):
-        self.values[7030] = 0
+        self.values[self.entity + 30] = 0
         self.assertFalse(self.check())
 
     def test_missing_entity_is_ignored(self):
-        self.values[11600] = 0
+        self.values[0x3000000258] = 0
+        self.assertFalse(self.check())
+
+    def test_stale_entity_is_ignored(self):
+        self.values[0x3000000258] = -1
         self.assertFalse(self.check())
 
     def test_dead_player_is_ignored(self):
-        self.values[5030] = 0
+        self.values[self.player + 30] = 0
         self.assertFalse(self.check())
 
     def test_entity_id_upper_bound(self):
-        self.values[5010] = 0x5000
+        self.values[self.player + 10] = 0x5000
         self.assertFalse(self.check())
 
     def setup_weapon(self, clip=30, reload=0, defidx=7, scoped=1):
@@ -168,13 +177,14 @@ class TriggerLogicTests(unittest.TestCase):
         self.offsets["m_Item"] = 16
         self.offsets["m_iItemDefinitionIndex"] = 8
         self.offsets["m_bIsScoped"] = 60
-        self.values[5050] = 0x20000
-        self.values[0x20004] = 0x12340006
-        self.values[11720] = 8000
-        self.values[8010] = clip
-        self.values[8040] = reload
-        self.values[8124] = defidx
-        self.values[5060] = scoped
+        self.weapon = 0x6000000000
+        self.values[self.player + 50] = 0x5000000000
+        self.values[0x5000000004] = 0x12340006
+        self.values[0x30000002D0] = self.weapon
+        self.values[self.weapon + 10] = clip
+        self.values[self.weapon + 40] = reload
+        self.values[self.weapon + 124] = defidx
+        self.values[self.player + 60] = scoped
 
     def test_reload_blocks_shot(self):
         self.setup_weapon(reload=1)
@@ -208,91 +218,85 @@ class TriggerLogicTests(unittest.TestCase):
 
     def test_flash_over_limit_blocks(self):
         self.offsets["m_flFlashDuration"] = 70
-        self.values[5070] = 0.5
+        self.values[self.player + 70] = 0.5
         self.config["check_flash"] = True
         self.assertFalse(self.check())
 
     def test_distance_over_limit_blocks(self):
         self.offsets["m_pGameSceneNode"] = 80
         self.offsets["m_vecAbsOrigin"] = 200
-        self.values[5080] = 0x40000
-        self.values[7080] = 0x50000
-        self.values[0x500C8] = 100.0
+        self.values[self.player + 80] = 0x9000000000
+        self.values[self.entity + 80] = 0xA000000000
+        self.values[0xA0000000C8] = 100.0
         self.config["max_distance"] = 50.0
         self.assertFalse(self.check())
 
     def test_distance_within_limit_allows(self):
         self.offsets["m_pGameSceneNode"] = 80
         self.offsets["m_vecAbsOrigin"] = 200
-        self.values[5080] = 0x40000
-        self.values[7080] = 0x50000
-        self.values[0x500C8] = 10.0
+        self.values[self.player + 80] = 0x9000000000
+        self.values[self.entity + 80] = 0xA000000000
+        self.values[0xA0000000C8] = 10.0
         self.config["max_distance"] = 50.0
         self.assertTrue(self.check())
 
     def test_garbage_scene_node_skips_distance(self):
         self.offsets["m_pGameSceneNode"] = 80
         self.offsets["m_vecAbsOrigin"] = 200
-        self.values[5080] = 0x685DBE4A000059AA
-        self.values[7080] = 0x50000
-        self.values[0x500C8] = 10000.0
+        self.values[self.player + 80] = 0x685DBE4A000059AA
+        self.values[self.entity + 80] = 0xA000000000
+        self.values[0xA0000000C8] = 10000.0
         self.config["max_distance"] = 50.0
         self.assertTrue(self.check())
 
-    def setup_visibility(self, handle, mask0, mask1):
-        self.offsets["dwLocalPlayerController"] = 400
-        self.offsets["m_hPlayerPawn"] = 8
+    def setup_visibility(self, slot=2):
+        self.offsets["m_hController"] = 90
         self.offsets["m_entitySpottedState"] = 300
-        self.offsets["m_bSpottedByMask"] = 8
-        self.values[1400] = 0x30000
-        self.values[0x30008] = handle
-        self.values[7308] = mask0
-        self.values[7312] = mask1
+        self.offsets["m_bSpottedByMask"] = 12
+        self.values[self.player + 90] = slot + 1
+        self.mask_addr = self.entity + 312 + 4 * (slot >> 5)
+        self.slot = slot
         self.config["check_visibility"] = True
 
     def test_own_spotted_bit_allows_shot(self):
-        self.setup_visibility(handle=6, mask0=1 << 5, mask1=0)
+        self.setup_visibility(slot=2)
+        self.values[self.mask_addr] = 1 << 2
         self.assertTrue(self.check())
 
     def test_other_slot_bit_blocks_shot(self):
-        self.setup_visibility(handle=6, mask0=1 << 4, mask1=0)
+        self.setup_visibility(slot=2)
+        self.values[self.mask_addr] = 1 << 5
         self.assertFalse(self.check())
 
     def test_slot_zero_boundary(self):
-        self.setup_visibility(handle=1, mask0=1, mask1=0)
+        self.setup_visibility(slot=0)
+        self.values[self.mask_addr] = 1
         self.assertTrue(self.check())
-        self.values[7308] = 2
+        self.values[self.mask_addr] = 2
         self.assertFalse(self.check())
 
     def test_slot_63_boundary(self):
-        self.setup_visibility(handle=64, mask0=0, mask1=1 << 31)
+        self.setup_visibility(slot=63)
+        self.values[self.mask_addr] = 1 << 31
         self.assertTrue(self.check())
-        self.values[7312] = 1
+        self.values[self.mask_addr] = 1
         self.assertFalse(self.check())
 
-    def test_controller_zero_skips_check(self):
-        self.setup_visibility(handle=6, mask0=0, mask1=0)
-        self.values[1400] = 0
-        self.assertTrue(self.check())
-
-    def test_controller_garbage_skips_check(self):
-        self.setup_visibility(handle=6, mask0=0, mask1=0)
-        self.values[1400] = 0x685DBE4A000059AA
-        self.assertTrue(self.check())
-
-    def test_slot_out_of_range_skips_check(self):
-        self.setup_visibility(handle=0, mask0=0, mask1=0)
+    def test_no_controller_handle_skips_check(self):
+        self.setup_visibility(slot=2)
+        self.values[self.player + 90] = 0
         self.assertTrue(self.check())
 
     def test_visibility_disabled_ignores_mask(self):
-        self.setup_visibility(handle=6, mask0=0, mask1=0)
+        self.setup_visibility(slot=2)
+        self.values[self.mask_addr] = 0
         self.config["check_visibility"] = False
         self.assertTrue(self.check())
 
     def test_disabled_checks_do_not_read(self):
         self.setup_weapon(clip=0, reload=1, defidx=9, scoped=0)
         self.offsets["m_flFlashDuration"] = 70
-        self.values[5070] = 9.9
+        self.values[self.player + 70] = 9.9
         self.assertTrue(self.check())
 
 
