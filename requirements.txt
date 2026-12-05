@@ -1,0 +1,5 @@
+keyboard==0.13.5
+pymem==1.13.1
+pynput==1.7.7
+pywin32==312; sys_platform == "win32"
+requests==2.32.5
