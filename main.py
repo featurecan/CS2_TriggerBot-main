@@ -114,7 +114,7 @@ def _entity_at(pm, entity_list, index, trace=None, key="entity"):
     _trace(trace, key + "_entry", entry)
     if not _valid_ptr(entry):
         return 0
-    entity = pm.read_longlong(entry + 120 * (index & 0x1FF))
+    entity = pm.read_longlong(entry + 112 * (index & 0x1FF))
     _trace(trace, key, entity)
     return entity
 

@@ -132,7 +132,7 @@ class TriggerLogicTests(unittest.TestCase):
             self.player + 30: 100,
             1300: 0x2000000000,
             0x2000000010: 0x3000000000,
-            0x3000000258: self.entity,
+            0x3000000230: self.entity,
             self.entity + 20: 2,
             self.entity + 30: 100,
         }
@@ -153,11 +153,11 @@ class TriggerLogicTests(unittest.TestCase):
         self.assertFalse(self.check())
 
     def test_missing_entity_is_ignored(self):
-        self.values[0x3000000258] = 0
+        self.values[0x3000000230] = 0
         self.assertFalse(self.check())
 
     def test_stale_entity_is_ignored(self):
-        self.values[0x3000000258] = -1
+        self.values[0x3000000230] = -1
         self.assertFalse(self.check())
 
     def test_dead_player_is_ignored(self):
@@ -180,7 +180,7 @@ class TriggerLogicTests(unittest.TestCase):
         self.weapon = 0x6000000000
         self.values[self.player + 50] = 0x5000000000
         self.values[0x5000000004] = 0x12340006
-        self.values[0x30000002D0] = self.weapon
+        self.values[0x30000002A0] = self.weapon
         self.values[self.weapon + 10] = clip
         self.values[self.weapon + 40] = reload
         self.values[self.weapon + 124] = defidx
