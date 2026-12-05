@@ -70,6 +70,8 @@ def load_offsets(client):
         "m_iTeamNum": client.get("C_BaseEntity", "m_iTeamNum"),
         "m_iHealth": client.get("C_BaseEntity", "m_iHealth"),
         "dwLocalPlayerController": _try_offset(client, "dwLocalPlayerController"),
+        "dwViewAngles": _try_offset(client, "dwViewAngles"),
+        "dwViewMatrix": _try_offset(client, "dwViewMatrix"),
         "m_hController": client.try_get("C_BasePlayerPawn", "m_hController"),
         "m_entitySpottedState": client.try_get("C_CSPlayerPawnBase", "m_entitySpottedState")
         or client.try_get("C_CSPlayerPawn", "m_entitySpottedState"),
