@@ -33,6 +33,8 @@ DEFAULT_CONFIG = {
     "check_visibility": False,
     "flash_limit": 0.15,
     "max_distance": 4000.0,
+    "ping_compensation": False,
+    "ping_scale": 1.0,
     "toggle_key": "f8",
     "exit_key": "f9",
     "request_timeout": 10,
@@ -51,7 +53,7 @@ NUMERIC_FIELDS = (
     "request_timeout",
 )
 
-NON_NEGATIVE_FIELDS = ("active_delay", "max_distance", "flash_limit")
+NON_NEGATIVE_FIELDS = ("active_delay", "max_distance", "flash_limit", "ping_scale")
 
 BOOL_FIELDS = (
     "spray_guard",
@@ -60,6 +62,7 @@ BOOL_FIELDS = (
     "check_reload",
     "check_flash",
     "check_visibility",
+    "ping_compensation",
 )
 
 MODES = ("tap", "hold")

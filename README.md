@@ -56,6 +56,8 @@ Edit `config.json`:
 | `check_visibility` | Only fire on targets spotted by you (`m_bSpottedByMask` bit) |
 | `flash_limit` | Flash duration threshold in seconds |
 | `max_distance` | Max target distance in game units (`0` = unlimited) |
+| `ping_compensation` | Subtract `ping_ms * ping_scale` from shot delay (fires earlier on high ping) |
+| `ping_scale` | Fraction of ping subtracted, e.g. `1.0` = full ping, `0.5` = half |
 | `toggle_key` | Global hotkey that enables/disables the bot |
 | `exit_key` | Global hotkey that stops the bot |
 | `request_timeout` | Offset download timeout in seconds |

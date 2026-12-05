@@ -18,6 +18,7 @@ SNIPER_IDS = {9, 40, 11, 38}
 OPTIONAL_OFFSETS = (
     "m_bInReload",
     "m_hController",
+    "m_iPing",
     "m_entitySpottedState",
     "m_bSpottedByMask",
     "m_pWeaponServices",
@@ -73,6 +74,7 @@ def load_offsets(client):
         "dwViewAngles": _try_offset(client, "dwViewAngles"),
         "dwViewMatrix": _try_offset(client, "dwViewMatrix"),
         "m_hController": client.try_get("C_BasePlayerPawn", "m_hController"),
+        "m_iPing": client.try_get("CCSPlayerController", "m_iPing"),
         "m_entitySpottedState": client.try_get("C_CSPlayerPawnBase", "m_entitySpottedState")
         or client.try_get("C_CSPlayerPawn", "m_entitySpottedState"),
         "m_bSpottedByMask": client.try_get("EntitySpottedState_t", "m_bSpottedByMask"),
@@ -352,6 +354,8 @@ def main():
     enabled = True
     toggle_was_down = False
     last_error = {"key": None, "ts": 0.0}
+    ping_ms = 0.0
+    ping_ts = 0.0
 
     def warn_once(key, message):
         now = time.monotonic()
@@ -424,7 +428,16 @@ def main():
                 elif action == "cancel":
                     shooter.cancel()
                 elif action == "arm":
+                    if config["ping_compensation"] and offsets.get("m_iPing") \
+                            and now - ping_ts >= 1.0:
+                        ping_ts = now
+                        ctrl = pm.read_longlong(
+                            client_base + offsets["dwLocalPlayerController"])
+                        if _valid_ptr(ctrl):
+                            ping_ms = pm.read_uint(ctrl + offsets["m_iPing"])
                     delay = uniform(config["shot_delay_min"], config["shot_delay_max"])
+                    if config["ping_compensation"]:
+                        delay = max(0.0, delay - ping_ms * config["ping_scale"] / 1000.0)
                     hold = None
                     if config["mode"] == "tap":
                         hold = uniform(config["release_delay_min"], config["release_delay_max"])
