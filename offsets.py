@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import time
 from pathlib import Path
 
 import requests
@@ -13,6 +14,7 @@ REQUIRED_FIELDS = (
     ("C_BaseEntity", "m_iTeamNum"),
     ("C_BaseEntity", "m_iHealth"),
 )
+CACHE_MAX_AGE = 7 * 24 * 3600
 
 
 def default_cache_path():
@@ -86,12 +88,17 @@ class Client:
 
         offsets = data.get("offsets")
         clientdll = data.get("client_dll")
-        if isinstance(offsets, dict) and isinstance(clientdll, dict):
-            return offsets, clientdll
-        return None
+        if not (isinstance(offsets, dict) and isinstance(clientdll, dict)):
+            return None
+
+        ts = data.get("ts")
+        if isinstance(ts, (int, float)) and not isinstance(ts, bool):
+            if time.time() - ts > CACHE_MAX_AGE:
+                logging.warning("Offset cache eski, indirme basarisiz")
+        return offsets, clientdll
 
     def _write_cache(self, offsets, clientdll):
-        payload = {"offsets": offsets, "client_dll": clientdll}
+        payload = {"offsets": offsets, "client_dll": clientdll, "ts": int(time.time())}
         try:
             self.cache_path.parent.mkdir(parents=True, exist_ok=True)
             self.cache_path.write_text(json.dumps(payload), encoding="utf-8")
@@ -117,3 +124,9 @@ class Client:
         except KeyError as exc:
             raise KeyError(f"Field {class_name}.{field_name} not found") from exc
         return self._validated_int(value, f"Field {class_name}.{field_name}")
+
+    def try_get(self, class_name, field_name):
+        try:
+            return self.get(class_name, field_name)
+        except (KeyError, TypeError):
+            return 0
