@@ -168,8 +168,8 @@ class TriggerLogicTests(unittest.TestCase):
         self.offsets["m_Item"] = 16
         self.offsets["m_iItemDefinitionIndex"] = 8
         self.offsets["m_bIsScoped"] = 60
-        self.values[5050] = 8500
-        self.values[8504] = 0x12340006
+        self.values[5050] = 0x20000
+        self.values[0x20004] = 0x12340006
         self.values[11720] = 8000
         self.values[8010] = clip
         self.values[8040] = reload
@@ -215,18 +215,27 @@ class TriggerLogicTests(unittest.TestCase):
     def test_distance_over_limit_blocks(self):
         self.offsets["m_pGameSceneNode"] = 80
         self.offsets["m_vecAbsOrigin"] = 200
-        self.values[5080] = 9000
-        self.values[7080] = 9500
-        self.values[9700] = 100.0
+        self.values[5080] = 0x40000
+        self.values[7080] = 0x50000
+        self.values[0x500C8] = 100.0
         self.config["max_distance"] = 50.0
         self.assertFalse(self.check())
 
     def test_distance_within_limit_allows(self):
         self.offsets["m_pGameSceneNode"] = 80
         self.offsets["m_vecAbsOrigin"] = 200
-        self.values[5080] = 9000
-        self.values[7080] = 9500
-        self.values[9700] = 10.0
+        self.values[5080] = 0x40000
+        self.values[7080] = 0x50000
+        self.values[0x500C8] = 10.0
+        self.config["max_distance"] = 50.0
+        self.assertTrue(self.check())
+
+    def test_garbage_scene_node_skips_distance(self):
+        self.offsets["m_pGameSceneNode"] = 80
+        self.offsets["m_vecAbsOrigin"] = 200
+        self.values[5080] = 0x685DBE4A000059AA
+        self.values[7080] = 0x50000
+        self.values[0x500C8] = 10000.0
         self.config["max_distance"] = 50.0
         self.assertTrue(self.check())
 
@@ -235,8 +244,8 @@ class TriggerLogicTests(unittest.TestCase):
         self.offsets["m_hPlayerPawn"] = 8
         self.offsets["m_entitySpottedState"] = 300
         self.offsets["m_bSpottedByMask"] = 8
-        self.values[1400] = 6000
-        self.values[6008] = handle
+        self.values[1400] = 0x30000
+        self.values[0x30008] = handle
         self.values[7308] = mask0
         self.values[7312] = mask1
         self.config["check_visibility"] = True
@@ -264,6 +273,11 @@ class TriggerLogicTests(unittest.TestCase):
     def test_controller_zero_skips_check(self):
         self.setup_visibility(handle=6, mask0=0, mask1=0)
         self.values[1400] = 0
+        self.assertTrue(self.check())
+
+    def test_controller_garbage_skips_check(self):
+        self.setup_visibility(handle=6, mask0=0, mask1=0)
+        self.values[1400] = 0x685DBE4A000059AA
         self.assertTrue(self.check())
 
     def test_slot_out_of_range_skips_check(self):

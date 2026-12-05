@@ -100,6 +100,10 @@ def _trace(trace, key, value):
         trace[key] = value
 
 
+def _valid_ptr(value):
+    return 0x10000 <= value <= 0x00007FFFFFFFFFFF
+
+
 def _entity_at(pm, entity_list, index, trace=None, key="entity"):
     entry = pm.read_longlong(entity_list + 0x8 * (index >> 9) + 0x10)
     _trace(trace, key + "_entry", entry)
@@ -139,7 +143,7 @@ def enemy_in_crosshair(pm, client_base, offsets, config, trace=None):
     if want_weapon and services_off and handle_off:
         services = pm.read_longlong(player + services_off)
         _trace(trace, "weapon_services", services)
-        if services:
+        if _valid_ptr(services):
             handle = pm.read_int(services + handle_off)
             weapon_idx = handle & 0x7FFF
             _trace(trace, "weapon_idx", weapon_idx)
@@ -187,7 +191,7 @@ def enemy_in_crosshair(pm, client_base, offsets, config, trace=None):
     mask_off = offsets["m_bSpottedByMask"]
     if config["check_visibility"] and ctrl_off and pawn_handle_off and spotted_off and mask_off:
         controller = pm.read_longlong(client_base + ctrl_off)
-        if controller:
+        if _valid_ptr(controller):
             # m_entitySpottedState is an embedded EntitySpottedState_t on the pawn
             handle = pm.read_int(controller + pawn_handle_off)
             slot = (handle & 0x7FFF) - 1
@@ -206,7 +210,9 @@ def enemy_in_crosshair(pm, client_base, offsets, config, trace=None):
     if config["max_distance"] > 0 and node_off and vec_off:
         player_node = pm.read_longlong(player + node_off)
         entity_node = pm.read_longlong(entity + node_off)
-        if player_node and entity_node:
+        _trace(trace, "player_node", player_node)
+        _trace(trace, "entity_node", entity_node)
+        if _valid_ptr(player_node) and _valid_ptr(entity_node):
             dx = pm.read_float(player_node + vec_off) - pm.read_float(entity_node + vec_off)
             dy = pm.read_float(player_node + vec_off + 4) - pm.read_float(entity_node + vec_off + 4)
             dz = pm.read_float(player_node + vec_off + 8) - pm.read_float(entity_node + vec_off + 8)
