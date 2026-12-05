@@ -1,47 +1,89 @@
 import json
 from pathlib import Path
 
+from winapi import vk_from_name
+
 DEFAULT_CONFIG = {
     "trigger_key": "shift",
     "process_name": "cs2.exe",
     "window_title": "Counter-Strike 2",
+    "mode": "tap",
     "active_delay": 0.03,
     "idle_delay": 0.1,
     "focus_delay": 0.2,
     "error_retry_delay": 0.5,
+    "reconnect_delay": 1.0,
     "max_errors_before_reconnect": 10,
     "shot_delay_min": 0.01,
     "shot_delay_max": 0.03,
     "release_delay_min": 0.01,
     "release_delay_max": 0.05,
+    "spray_guard": True,
+    "scoped_only": False,
+    "check_ammo": True,
+    "check_reload": True,
+    "check_flash": False,
+    "flash_limit": 0.15,
+    "max_distance": 4000.0,
+    "toggle_key": "f8",
+    "exit_key": "f9",
     "request_timeout": 10,
+    "log_file": "triggerbot.log",
 }
 
 NUMERIC_FIELDS = (
-    "active_delay",
     "idle_delay",
     "focus_delay",
     "error_retry_delay",
+    "reconnect_delay",
     "shot_delay_min",
     "shot_delay_max",
     "release_delay_min",
     "release_delay_max",
+    "flash_limit",
     "request_timeout",
 )
+
+NON_NEGATIVE_FIELDS = ("active_delay", "max_distance")
+
+BOOL_FIELDS = ("spray_guard", "scoped_only", "check_ammo", "check_reload", "check_flash")
+
+MODES = ("tap", "hold")
 
 
 def validate_config(config):
     if not isinstance(config.get("trigger_key"), str) or not config["trigger_key"].strip():
         raise ValueError("trigger_key must be a non-empty string")
 
-    for field in ("process_name", "window_title"):
+    for field in ("process_name", "window_title", "log_file"):
         if not isinstance(config.get(field), str) or not config[field].strip():
             raise ValueError(f"{field} must be a non-empty string")
+
+    for field in ("toggle_key", "exit_key"):
+        value = config.get(field)
+        if not isinstance(value, str):
+            raise ValueError(f"{field} must be a string")
+        try:
+            vk_from_name(value)
+        except ValueError as exc:
+            raise ValueError(f"Invalid {field}: {exc}") from exc
+
+    if config.get("mode") not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
 
     for field in NUMERIC_FIELDS:
         value = config.get(field)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
             raise ValueError(f"{field} must be a positive number")
+
+    for field in NON_NEGATIVE_FIELDS:
+        value = config.get(field)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise ValueError(f"{field} must be a non-negative number")
+
+    for field in BOOL_FIELDS:
+        if not isinstance(config.get(field), bool):
+            raise ValueError(f"{field} must be a boolean")
 
     max_errors = config.get("max_errors_before_reconnect")
     if isinstance(max_errors, bool) or not isinstance(max_errors, int) or max_errors < 1:
@@ -60,9 +102,12 @@ def validate_config(config):
     return config
 
 
-def load_config(path="config.json"):
+DEFAULT_CONFIG_PATH = Path(__file__).with_name("config.json")
+
+
+def load_config(path=None):
     config = DEFAULT_CONFIG.copy()
-    path = Path(path)
+    path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
 
     if path.exists():
         try:
