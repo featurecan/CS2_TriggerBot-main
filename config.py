@@ -34,7 +34,7 @@ DEFAULT_CONFIG = {
     "ping_compensation": False,
     "ping_scale": 1.0,
     "aim_enabled": False,
-    "aim_key": "alt",
+    "aim_key": "shift",
     "aim_visible_only": True,
     "aim_fire_link": True,
     "aim_fire_fov": 3.0,

@@ -80,25 +80,33 @@ def game_window():
 
 def scan_players(pm, elist, offs):
     players = []
+    hp_off = offs["m_iHealth"]
+    team_off = offs["m_iTeamNum"]
+    node_off = offs["m_pGameSceneNode"]
+    vec_off = offs["m_vecAbsOrigin"]
     for chunk in range(64):
         entry = pm.read_longlong(elist + 8 * chunk + 0x10)
         if not main._valid_ptr(entry):
             continue
+        try:
+            buf = pm.read_bytes(entry, 112 * 512)
+        except Exception:
+            continue
         for i in range(512):
-            ent = pm.read_longlong(entry + 112 * i)
+            ent = struct.unpack_from("<q", buf, 112 * i)[0]
             if not main._valid_ptr(ent):
                 continue
             try:
-                hp = pm.read_int(ent + offs["m_iHealth"])
+                hp = pm.read_int(ent + hp_off)
                 if not (0 < hp <= 300):
                     continue
-                team = pm.read_uchar(ent + offs["m_iTeamNum"])
+                team = pm.read_uchar(ent + team_off)
                 if team not in (2, 3):
                     continue
-                node = pm.read_longlong(ent + offs["m_pGameSceneNode"])
+                node = pm.read_longlong(ent + node_off)
                 if not main._valid_ptr(node):
                     continue
-                players.append((team, hp, read_vec3(pm, node + offs["m_vecAbsOrigin"])))
+                players.append((team, hp, read_vec3(pm, node + vec_off)))
             except Exception:
                 continue
     return players

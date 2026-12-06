@@ -22,7 +22,7 @@
   "ping_compensation": true,
   "ping_scale": 1.0,
   "aim_enabled": true,
-  "aim_key": "alt",
+  "aim_key": "shift",
   "aim_visible_only": true,
   "aim_fire_link": true,
   "aim_fire_fov": 3.0,

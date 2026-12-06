@@ -129,23 +129,30 @@ def _norm_angle(a):
 
 
 def _enemy_entities(pm, entity_list, offsets, my_team):
-    """Slow full scan — call ~1 Hz. Returns live enemy entity pointers."""
+    """Bulk scan — call ~1 Hz. Returns live enemy entity pointers."""
     out = []
+    hp_off = offsets["m_iHealth"]
+    team_off = offsets["m_iTeamNum"]
+    node_off = offsets["m_pGameSceneNode"]
     for chunk in range(64):
         entry = pm.read_longlong(entity_list + 8 * chunk + 0x10)
         if not _valid_ptr(entry):
             continue
+        try:
+            buf = pm.read_bytes(entry, 112 * 512)
+        except Exception:
+            continue
         for i in range(512):
-            ent = pm.read_longlong(entry + 112 * i)
+            ent = struct.unpack_from("<q", buf, 112 * i)[0]
             if not _valid_ptr(ent):
                 continue
             try:
-                hp = pm.read_int(ent + offsets["m_iHealth"])
+                hp = pm.read_int(ent + hp_off)
                 if not (0 < hp <= 300):
                     continue
-                if pm.read_int(ent + offsets["m_iTeamNum"]) == my_team:
+                if pm.read_int(ent + team_off) == my_team:
                     continue
-                node = pm.read_longlong(ent + offsets["m_pGameSceneNode"])
+                node = pm.read_longlong(ent + node_off)
                 if _valid_ptr(node):
                     out.append(ent)
             except Exception:
