@@ -7,3 +7,7 @@ build/
 dist/
 *.spec
 .venv-build/
+triggerbot.log
+crash.log
+run.log
+dist/
