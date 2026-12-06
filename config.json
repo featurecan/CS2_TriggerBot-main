@@ -22,6 +22,10 @@
   "ping_compensation": true,
   "ping_scale": 1.0,
   "aim_enabled": true,
+  "aim_key": "mouse4",
+  "aim_visible_only": true,
+  "aim_fire_link": true,
+  "aim_fire_fov": 3.0,
   "aim_fov": 10.0,
   "aim_smooth": 0.15,
   "aim_eye_height": 64.0,
@@ -30,6 +34,7 @@
   "max_distance": 4000.0,
   "toggle_key": "f8",
   "exit_key": "f9",
+  "esp_toggle_key": "f6",
   "request_timeout": 10,
   "log_file": "triggerbot.log"
 }

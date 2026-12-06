@@ -34,6 +34,10 @@ DEFAULT_CONFIG = {
     "ping_compensation": False,
     "ping_scale": 1.0,
     "aim_enabled": False,
+    "aim_key": "mouse4",
+    "aim_visible_only": True,
+    "aim_fire_link": True,
+    "aim_fire_fov": 3.0,
     "aim_fov": 10.0,
     "aim_smooth": 0.15,
     "aim_eye_height": 64.0,
@@ -42,6 +46,7 @@ DEFAULT_CONFIG = {
     "max_distance": 4000.0,
     "toggle_key": "f8",
     "exit_key": "f9",
+    "esp_toggle_key": "f6",
     "request_timeout": 10,
     "log_file": "triggerbot.log",
 }
@@ -64,6 +69,7 @@ NON_NEGATIVE_FIELDS = (
     "flash_limit",
     "ping_scale",
     "aim_fov",
+    "aim_fire_fov",
     "aim_smooth",
     "aim_eye_height",
     "mouse_sensitivity",
@@ -78,6 +84,8 @@ BOOL_FIELDS = (
     "check_visibility",
     "ping_compensation",
     "aim_enabled",
+    "aim_visible_only",
+    "aim_fire_link",
 )
 
 MODES = ("tap", "hold")
@@ -91,7 +99,7 @@ def validate_config(config):
         if not isinstance(config.get(field), str) or not config[field].strip():
             raise ValueError(f"{field} must be a non-empty string")
 
-    for field in ("toggle_key", "exit_key"):
+    for field in ("toggle_key", "exit_key", "aim_key", "esp_toggle_key"):
         value = config.get(field)
         if not isinstance(value, str):
             raise ValueError(f"{field} must be a string")

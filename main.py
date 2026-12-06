@@ -100,6 +100,16 @@ def load_offsets(client):
     }
 
 
+BANNER = r"""
+  ____      _      _   _
+ / ___|    / \    | \ | |
+| |       / _ \   |  \| |
+| |___   / ___ \  | |\  |
+ \____| /_/   \_\ |_| \_|
+
+   [ CAN TRIGGERBOT ]
+"""
+
 _VIS_LOG_TS = {"t": 0.0}
 BONE_COUNT = 32
 BONE_STRIDE = 32
@@ -153,7 +163,7 @@ def aim_step(pm, offsets, config, enemies, eye_pos, yaw, pitch, slot=-1):
         try:
             if pm.read_int(ent + offsets["m_iHealth"]) <= 0:
                 continue
-            if config["check_visibility"] and 0 <= slot < 64 \
+            if config["aim_visible_only"] and 0 <= slot < 64 \
                     and spotted_off and mask_off:
                 mask = pm.read_uint(ent + spotted_off + mask_off + 4 * (slot >> 5))
                 if not (mask & (1 << (slot & 31))):
@@ -176,14 +186,14 @@ def aim_step(pm, offsets, config, enemies, eye_pos, yaw, pitch, slot=-1):
         except Exception:
             continue
     if best is None:
-        return False
+        return None
     _, dyaw, dpitch = best
     sens = config["mouse_sensitivity"] * 0.022
     winapi.mouse_move(
         int(round(-dyaw / sens * config["aim_smooth"])),
         int(round(dpitch / sens * config["aim_smooth"])),
     )
-    return True
+    return math.hypot(dyaw, dpitch)
 
 
 def _local_slot(pm, player, offsets):
@@ -400,6 +410,7 @@ def main():
         trigger_vk = winapi.vk_from_name(config["trigger_key"])
         toggle_vk = winapi.vk_from_name(config["toggle_key"])
         exit_vk = winapi.vk_from_name(config["exit_key"])
+        aim_vk = winapi.vk_from_name(config["aim_key"])
     except ValueError as exc:
         logging.error("%s", exc)
         return 1
@@ -431,9 +442,10 @@ def main():
 
     game_hwnd = winapi.find_window(config["window_title"])
 
+    print(BANNER)
     print(
-        f"[-] TriggerBot started.\n"
-        f"[-] Trigger key: {config['trigger_key'].upper()}\n"
+        f"[-] Trigger key: {config['trigger_key'].upper()}"
+        f"  Aim key: {config['aim_key'].upper()}\n"
         f"[-] Toggle: {config['toggle_key'].upper()}  Exit: {config['exit_key'].upper()}"
     )
     shooter = Shooter()
@@ -506,12 +518,37 @@ def main():
                         consecutive_errors = 0
                     continue
 
+                aim_angle = None
+                if config["aim_enabled"] and winapi.key_down(aim_vk):
+                    player = pm.read_longlong(client_base + offsets["dwLocalPlayerPawn"])
+                    entity_list = pm.read_longlong(client_base + offsets["dwEntityList"])
+                    if _valid_ptr(player) and _valid_ptr(entity_list):
+                        if now - enemies_ts >= 1.0:
+                            enemies_ts = now
+                            my_team = pm.read_int(player + offsets["m_iTeamNum"])
+                            enemies = _enemy_entities(pm, entity_list, offsets, my_team)
+                        pnode = pm.read_longlong(player + offsets["m_pGameSceneNode"])
+                        ang_off = offsets["m_angEyeAngles"]
+                        if _valid_ptr(pnode) and ang_off:
+                            ex, ey, ez = _read_vec3(pm, pnode + offsets["m_vecAbsOrigin"])
+                            pitch = pm.read_float(player + ang_off)
+                            yaw = pm.read_float(player + ang_off + 4)
+                            slot = _local_slot(pm, player, offsets) \
+                                if config["aim_visible_only"] else -1
+                            aim_angle = aim_step(pm, offsets, config, enemies,
+                                     (ex, ey, ez + config["aim_eye_height"]),
+                                     yaw, pitch, slot)
+
                 if not winapi.key_down(trigger_vk):
                     shooter.release()
                     time.sleep(config["idle_delay"])
                     continue
 
                 target_valid = enemy_in_crosshair(pm, client_base, offsets, config, trace)
+                if not target_valid and config["aim_fire_link"] \
+                        and aim_angle is not None \
+                        and aim_angle <= config["aim_fire_fov"]:
+                    target_valid = True
                 lmb_down = bool(config["spray_guard"] and winapi.key_down(VK_LMB))
                 action = decide(target_valid, config["spray_guard"], lmb_down, shooter)
                 if action == "release":
@@ -529,25 +566,6 @@ def main():
                     delay = uniform(config["shot_delay_min"], config["shot_delay_max"])
                     if config["ping_compensation"]:
                         delay = max(0.0, delay - ping_ms * config["ping_scale"] / 1000.0)
-
-                if config["aim_enabled"] and pm is not None:
-                    player = pm.read_longlong(client_base + offsets["dwLocalPlayerPawn"])
-                    entity_list = pm.read_longlong(client_base + offsets["dwEntityList"])
-                    if _valid_ptr(player) and _valid_ptr(entity_list):
-                        if now - enemies_ts >= 1.0:
-                            enemies_ts = now
-                            my_team = pm.read_int(player + offsets["m_iTeamNum"])
-                            enemies = _enemy_entities(pm, entity_list, offsets, my_team)
-                        pnode = pm.read_longlong(player + offsets["m_pGameSceneNode"])
-                        ang_off = offsets["m_angEyeAngles"]
-                        if _valid_ptr(pnode) and ang_off:
-                            ex, ey, ez = _read_vec3(pm, pnode + offsets["m_vecAbsOrigin"])
-                            pitch = pm.read_float(player + ang_off)
-                            yaw = pm.read_float(player + ang_off + 4)
-                            aim_step(pm, offsets, config, enemies,
-                                     (ex, ey, ez + config["aim_eye_height"]),
-                                     yaw, pitch,
-                                     _local_slot(pm, player, offsets))
                     hold = None
                     if config["mode"] == "tap":
                         hold = uniform(config["release_delay_min"], config["release_delay_max"])
@@ -584,4 +602,12 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        from config import base_dir
+        (base_dir() / "crash.log").write_text(traceback.format_exc())
+        raise

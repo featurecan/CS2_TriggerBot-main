@@ -8,7 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 winapi_stub = types.ModuleType("winapi")
-_VKS = {"shift": 0x10, "ctrl": 0x11, "f8": 0x77, "f9": 0x78, "x": 0x58}
+_VKS = {"shift": 0x10, "ctrl": 0x11, "f6": 0x75, "f8": 0x77, "f9": 0x78,
+        "x": 0x58, "mouse4": 0x05}
 
 
 def _vk_from_name(name):

@@ -12,7 +12,19 @@ import time
 import tkinter as tk
 
 from offsets import Client
+import winapi
 import main
+import config as cfg
+
+BANNER = r"""
+  ____      _      _   _       _____ ____  ____
+ / ___|    / \    | \ | |     | ____/ ___||  _ \
+| |       / _ \   |  \| |     |  _| \___ \| |_) |
+| |___   / ___ \  | |\  |     | |___ ___) |  __/
+ \____| /_/   \_\ |_| \_|     |_____|____/|_|
+
+        [ CAN ESP ]
+"""
 
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
@@ -91,9 +103,12 @@ def scan_players(pm, elist, offs):
 
 
 class Overlay(tk.Tk):
-    def __init__(self, state):
+    def __init__(self, state, toggle_vk):
         super().__init__()
         self.state = state
+        self.toggle_vk = toggle_vk
+        self.visible = True
+        self._toggle_was_down = False
         self.overrideredirect(True)
         self.configure(bg="black")
         self.attributes("-topmost", True)
@@ -103,18 +118,34 @@ class Overlay(tk.Tk):
         self._track_window()
         self.after(REFRESH_MS, self._tick)
 
+    def _poll_toggle(self):
+        down = winapi.key_down(self.toggle_vk)
+        if down and not self._toggle_was_down:
+            self.visible = not self.visible
+            print(f"[-] ESP {'ON' if self.visible else 'OFF'}", flush=True)
+            if self.visible:
+                self.deiconify()
+            else:
+                self.withdraw()
+        self._toggle_was_down = down
+
     def _make_transparent(self):
-        hwnd = self.winfo_id()
-        style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-        user32.SetWindowLongW(hwnd, GWL_EXSTYLE,
-                              style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST)
-        user32.SetLayeredWindowAttributes(hwnd, 0, 0, LWA_COLORKEY)
+        hwnd = user32.GetParent(self.winfo_id()) or self.winfo_id()
+        for h in {hwnd, self.winfo_id()}:
+            style = user32.GetWindowLongW(h, GWL_EXSTYLE)
+            user32.SetWindowLongW(h, GWL_EXSTYLE,
+                                  style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST)
+            user32.SetLayeredWindowAttributes(h, 0, 0, LWA_COLORKEY)
 
     def _track_window(self):
         geo = game_window()
         if geo:
             x, y, w, h = geo
-            self.geometry(f"{w}x{h}+{x}+{y}")
+            cur = (x, y, w, h)
+            if cur != getattr(self, "_last_geo", None):
+                self._last_geo = cur
+                self.geometry(f"{w}x{h}+{x}+{y}")
+                self._make_transparent()
             self.state["size"] = (w, h)
             self.state["win_ok"] = True
         else:
@@ -122,6 +153,7 @@ class Overlay(tk.Tk):
         self.after(500, self._track_window)
 
     def _tick(self):
+        self._poll_toggle()
         c = self.canvas
         c.delete("all")
         snap = dict(self.state)
@@ -190,12 +222,17 @@ def reader(state, stop):
 
 
 def run():
+    c = cfg.load_config()
+    toggle_vk = winapi.vk_from_name(c["esp_toggle_key"])
+    print(BANNER)
+    print(f"[-] ESP toggle: {c['esp_toggle_key'].upper()}", flush=True)
+    print("[-] ESP ON", flush=True)
     state = {"players": [], "matrix": None, "team": 0, "win_ok": False,
              "size": (0, 0)}
     stop = threading.Event()
     t = threading.Thread(target=reader, args=(state, stop), daemon=True)
     t.start()
-    app = Overlay(state)
+    app = Overlay(state, toggle_vk)
     try:
         app.mainloop()
     finally:
