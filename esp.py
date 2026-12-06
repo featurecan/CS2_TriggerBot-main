@@ -78,12 +78,18 @@ def game_window():
     return pt.x, pt.y, rect.right - rect.left, rect.bottom - rect.top
 
 
+_cache = {"players": {}, "rejected": set()}
+
+
 def scan_players(pm, elist, offs):
-    players = []
     hp_off = offs["m_iHealth"]
     team_off = offs["m_iTeamNum"]
     node_off = offs["m_pGameSceneNode"]
     vec_off = offs["m_vecAbsOrigin"]
+    cache = _cache["players"]
+    rejected = _cache["rejected"]
+    seen = set()
+
     for chunk in range(64):
         entry = pm.read_longlong(elist + 8 * chunk + 0x10)
         if not main._valid_ptr(entry):
@@ -94,22 +100,36 @@ def scan_players(pm, elist, offs):
             continue
         for i in range(512):
             ent = struct.unpack_from("<q", buf, 112 * i)[0]
-            if not main._valid_ptr(ent):
+            if not main._valid_ptr(ent) or ent in rejected:
                 continue
-            try:
-                hp = pm.read_int(ent + hp_off)
-                if not (0 < hp <= 300):
-                    continue
-                team = pm.read_uchar(ent + team_off)
-                if team not in (2, 3):
-                    continue
-                node = pm.read_longlong(ent + node_off)
-                if not main._valid_ptr(node):
-                    continue
-                players.append((team, hp, read_vec3(pm, node + vec_off)))
-            except Exception:
+            seen.add(ent)
+            if ent not in cache:
+                try:
+                    hp = pm.read_int(ent + hp_off)
+                    team = pm.read_uchar(ent + team_off)
+                    if not (0 < hp <= 300 and team in (2, 3)):
+                        rejected.add(ent)
+                        continue
+                    cache[ent] = team
+                except Exception:
+                    rejected.add(ent)
+
+    out = []
+    for ent in list(cache):
+        if ent not in seen:
+            del cache[ent]
+            continue
+        try:
+            hp = pm.read_int(ent + hp_off)
+            if not (0 < hp <= 300):
                 continue
-    return players
+            node = pm.read_longlong(ent + node_off)
+            if not main._valid_ptr(node):
+                continue
+            out.append((cache[ent], hp, read_vec3(pm, node + vec_off)))
+        except Exception:
+            del cache[ent]
+    return out
 
 
 class Overlay(tk.Tk):

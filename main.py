@@ -160,8 +160,8 @@ def _enemy_entities(pm, entity_list, offsets, my_team):
     return out
 
 
-def aim_step(pm, offsets, config, enemies, eye_pos, yaw, pitch, slot=-1):
-    """Move view toward the bone closest to the crosshair. Returns True if moved."""
+def aim_step(pm, offsets, config, enemies, eye_pos, yaw, pitch, slot=-1, dt=0.0167):
+    """Move view toward the bone closest to the crosshair. Returns angle error or None."""
     best = None
     ex, ey, ez = eye_pos
     spotted_off = offsets["m_entitySpottedState"]
@@ -196,9 +196,12 @@ def aim_step(pm, offsets, config, enemies, eye_pos, yaw, pitch, slot=-1):
         return None
     _, dyaw, dpitch = best
     sens = config["mouse_sensitivity"] * 0.022
+    if dt <= 0 or dt > 0.1:
+        dt = 0.0167
+    smooth = min(1.0, config["aim_smooth"] * dt / 0.0167)
     winapi.mouse_move(
-        int(round(-dyaw / sens * config["aim_smooth"])),
-        int(round(dpitch / sens * config["aim_smooth"])),
+        int(round(-dyaw / sens * smooth)),
+        int(round(dpitch / sens * smooth)),
     )
     return math.hypot(dyaw, dpitch)
 
@@ -466,6 +469,7 @@ def main():
     ping_ts = 0.0
     enemies = []
     enemies_ts = 0.0
+    aim_last = 0.0
 
     def warn_once(key, message):
         now = time.monotonic()
@@ -544,7 +548,9 @@ def main():
                                 if config["aim_visible_only"] else -1
                             aim_angle = aim_step(pm, offsets, config, enemies,
                                      (ex, ey, ez + config["aim_eye_height"]),
-                                     yaw, pitch, slot)
+                                     yaw, pitch, slot,
+                                     now - aim_last)
+                            aim_last = now
 
                 if not winapi.key_down(trigger_vk):
                     shooter.release()
