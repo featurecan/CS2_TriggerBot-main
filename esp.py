@@ -30,10 +30,12 @@ GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
 WS_EX_TRANSPARENT = 0x00000020
 WS_EX_TOPMOST = 0x00000008
+WS_EX_NOACTIVATE = 0x08000000
 LWA_COLORKEY = 0x00000001
 HWND_TOPMOST = -1
 SWP_NOSIZE = 0x0001
 SWP_NOMOVE = 0x0002
+ESP_TITLE = "CAN_ESP_OVERLAY"
 
 user32 = ctypes.windll.user32
 user32.GetClientRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
@@ -109,6 +111,7 @@ class Overlay(tk.Tk):
         self.toggle_vk = toggle_vk
         self.visible = True
         self._toggle_was_down = False
+        self.title(ESP_TITLE)
         self.overrideredirect(True)
         self.configure(bg="black")
         self.attributes("-topmost", True)
@@ -130,12 +133,16 @@ class Overlay(tk.Tk):
         self._toggle_was_down = down
 
     def _make_transparent(self):
-        hwnd = user32.GetParent(self.winfo_id()) or self.winfo_id()
-        for h in {hwnd, self.winfo_id()}:
-            style = user32.GetWindowLongW(h, GWL_EXSTYLE)
-            user32.SetWindowLongW(h, GWL_EXSTYLE,
-                                  style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST)
-            user32.SetLayeredWindowAttributes(h, 0, 0, LWA_COLORKEY)
+        hwnd = user32.FindWindowW(None, ESP_TITLE)
+        if hwnd:
+            style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE,
+                                  style | WS_EX_LAYERED | WS_EX_TRANSPARENT
+                                  | WS_EX_TOPMOST | WS_EX_NOACTIVATE)
+        try:
+            self.attributes("-transparentcolor", "black")
+        except tk.TclError:
+            user32.SetLayeredWindowAttributes(hwnd, 0, 0, LWA_COLORKEY)
 
     def _track_window(self):
         geo = game_window()
